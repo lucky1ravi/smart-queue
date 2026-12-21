@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Queue - Skip the line, not the service</title>
+  <link href="vendor/bootstrap.min.css" rel="stylesheet"><link href="vendor/bootstrap-icons.min.css" rel="stylesheet"><link href="css/app.css" rel="stylesheet">
+</head>
+<body>
+<div class="hero d-flex align-items-center">
+  <div class="container py-4">
+    <div class="row g-5 align-items-center">
+      <div class="col-lg-6">
+        <div class="mb-3 fs-5"><span class="brand-dot"><i class="bi bi-people-fill"></i></span><strong>Smart Queue</strong></div>
+        <h1 class="display-4 fw-bold">Skip the line,<br>not the service.</h1>
+        <p class="lead opacity-75 mb-4">Digital tokens, live queue tracking and AI-powered waiting-time prediction for hospitals, banks, government and college offices.</p>
+        <div class="feature"><i class="bi bi-ticket-perforated"></i><div><strong>Digital tokens &amp; appointments</strong><br><span class="opacity-75">Join the queue from your phone - no standing in line.</span></div></div>
+        <div class="feature"><i class="bi bi-lightning-charge"></i><div><strong>Real-time tracking</strong><br><span class="opacity-75">Live position and instant "your turn" notifications over WebSocket.</span></div></div>
+        <div class="feature"><i class="bi bi-cpu"></i><div><strong>ML waiting-time prediction</strong><br><span class="opacity-75">Learns from historical queue data, peak hours and counter load.</span></div></div>
+        <div class="feature"><i class="bi bi-bar-chart-line"></i><div><strong>Analytics for organizations</strong><br><span class="opacity-75">Peak hours, counter utilisation, feedback and smart counter recommendations.</span></div></div>
+      </div>
+      <div class="col-lg-5 offset-lg-1">
+        <div class="glass p-4 shadow-lg">
+          <ul class="nav nav-pills nav-fill mb-3" id="tabs">
+            <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#pLogin">Login</a></li>
+            <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#pCust">I'm a customer</a></li>
+            <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#pOrg">Register organization</a></li>
+          </ul>
+          <div class="tab-content">
+            <div class="tab-pane fade show active" id="pLogin">
+              <form id="fLogin">
+                <div class="mb-3"><label class="form-label">E-mail</label><input id="lEmail" type="email" class="form-control" required autocomplete="username"></div>
+                <div class="mb-3"><label class="form-label">Password</label><input id="lPass" type="password" class="form-control" required autocomplete="current-password"></div>
+                <button class="btn btn-primary w-100 py-2">Login</button>
+              </form>
+              <div class="mt-3 small text-muted-sq">
+                <div class="mb-1">Demo accounts (click to fill):</div>
+                <button class="btn btn-sm btn-outline-secondary me-1 demo" data-e="demo@demo.com" data-p="demo123">Customer</button>
+                <button class="btn btn-sm btn-outline-secondary me-1 demo" data-e="staff1@abc.com" data-p="staff123">Staff</button>
+                <button class="btn btn-sm btn-outline-secondary demo" data-e="admin@abc.com" data-p="admin123">Organization admin</button>
+              </div>
+            </div>
+            <div class="tab-pane fade" id="pCust">
+              <form id="fCust">
+                <div class="mb-2"><label class="form-label">Full name</label><input id="cName" class="form-control" required maxlength="100"></div>
+                <div class="mb-2"><label class="form-label">E-mail</label><input id="cEmail" type="email" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Phone (optional)</label><input id="cPhone" class="form-control"></div>
+                <div class="mb-3"><label class="form-label">Password</label><input id="cPass" type="password" class="form-control" minlength="6" required></div>
+                <button class="btn btn-primary w-100 py-2">Create customer account</button>
+              </form>
+            </div>
+            <div class="tab-pane fade" id="pOrg">
+              <form id="fOrg">
+                <div class="row g-2">
+                  <div class="col-8"><label class="form-label">Organization name</label><input id="oName" class="form-control" required></div>
+                  <div class="col-4"><label class="form-label">Type</label>
+                    <select id="oType" class="form-select"><option>Hospital</option><option>Bank</option><option>Government Office</option><option>College Office</option><option>Service Center</option><option>Store</option><option>Other</option></select></div>
+                  <div class="col-12"><label class="form-label">Address</label><input id="oAddr" class="form-control"></div>
+                  <div class="col-6"><label class="form-label">Admin name</label><input id="oAdmin" class="form-control" required></div>
+                  <div class="col-6"><label class="form-label">Phone</label><input id="oPhone" class="form-control"></div>
+                  <div class="col-6"><label class="form-label">Admin e-mail</label><input id="oEmail" type="email" class="form-control" required></div>
+                  <div class="col-6"><label class="form-label">Password</label><input id="oPass" type="password" class="form-control" minlength="6" required></div>
+                </div>
+                <button class="btn btn-primary w-100 py-2 mt-3">Register organization</button>
+                <div class="small text-muted-sq mt-2">You become the organization admin. Next: add departments, services, counters and staff.</div>
+              </form>
+            </div>
+          </div>
+          <div id="err" class="alert alert-danger mt-3 py-2 d-none"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="vendor/bootstrap.bundle.min.js"></script><script src="js/common.js"></script>
+<script>
+  // already logged in? go straight to the right dashboard
+  if (SQ.store.token && SQ.store.user) location.replace(SQ.home(SQ.store.user.role));
+  const err = document.getElementById('err');
+  const show = m => { err.textContent = m; err.classList.toggle('d-none', !m); };
+  async function go(path, body, btn) {
+    show(''); btn.disabled = true;
+    try { const s = await SQ.api.post(path, body); SQ.saveSession(s); location.href = SQ.home(s.user.role); }
+    catch (e) { show(e.message); } finally { btn.disabled = false; }
+  }
+  const v = id => document.getElementById(id).value;
+  fLogin.onsubmit = e => { e.preventDefault(); go('/api/auth/login', { email: v('lEmail'), password: v('lPass') }, e.submitter); };
+  fCust.onsubmit = e => { e.preventDefault(); go('/api/auth/register', { name: v('cName'), email: v('cEmail'), phone: v('cPhone'), password: v('cPass') }, e.submitter); };
+  fOrg.onsubmit = e => { e.preventDefault(); go('/api/auth/register-organization', { organizationName: v('oName'), type: v('oType'), address: v('oAddr'), phone: v('oPhone'), adminName: v('oAdmin'), email: v('oEmail'), password: v('oPass') }, e.submitter); };
+  document.querySelectorAll('.demo').forEach(b => b.onclick = () => { lEmail.value = b.dataset.e; lPass.value = b.dataset.p; new bootstrap.Tab(document.querySelector('a[href="#pLogin"]')).show(); });
+</script>
+</body>
+</html>

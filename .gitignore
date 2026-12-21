@@ -1,0 +1,8 @@
+backend/target/
+backend/data/
+ml-service/.venv/
+ml-service/model.joblib
+ml-service/__pycache__/
+*.log
+.idea/
+.vscode/

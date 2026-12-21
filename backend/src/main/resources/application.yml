@@ -1,0 +1,47 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: smart-queue
+  # Default = embedded H2 file database so the project runs with zero setup.
+  # Use PostgreSQL with:  --spring.profiles.active=postgres   (see application-postgres.yml)
+  datasource:
+    url: jdbc:h2:file:./data/smartqueue;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  h2:
+    console:
+      enabled: false
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:smart-queue-dev-secret-change-me-in-production-0123456789}
+    expiry-hours: 12
+  seed-demo: ${SEED_DEMO:true}
+  timezone: ${APP_TIMEZONE:}            # e.g. Asia/Kolkata (empty = server time zone)
+  ml:
+    enabled: true
+    url: ${ML_URL:http://localhost:5000}
+  mail:
+    enabled: false                       # set true and fill spring.mail.* to send e-mails
+    from: no-reply@smartqueue.local
+  appointments:
+    checkin-before-minutes: 60
+  recommend:
+    warn-per-counter: 8
+    critical-per-counter: 15
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN

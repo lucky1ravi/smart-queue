@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Now Serving</title>
+  <link href="vendor/bootstrap.min.css" rel="stylesheet"><link href="vendor/bootstrap-icons.min.css" rel="stylesheet"><link href="css/app.css" rel="stylesheet">
+</head>
+<body class="board">
+<div class="container-fluid p-4">
+  <div class="d-flex justify-content-between align-items-center mb-4"><h1 class="fw-bold mb-0" id="orgName">Now serving</h1><div class="fs-3" id="clock"></div></div>
+  <div class="row g-4" id="tiles"></div>
+  <div class="row g-3 mt-4" id="depts"></div>
+</div>
+<script src="vendor/bootstrap.bundle.min.js"></script><script src="vendor/stomp.umd.min.js"></script><script src="js/common.js"></script>
+<script>
+  const qp = new URLSearchParams(location.search), branch = qp.get('branch'), org = qp.get('org');
+  const boardUrl = branch ? '/api/public/branches/' + branch + '/board' : '/api/public/organizations/' + org + '/board';
+  let live = null;
+  async function load() {
+    try {
+      const b = await SQ.api.get(boardUrl);
+      document.getElementById('orgName').textContent = b.organization + ' - Now serving';
+      if (!live && b.orgId) live = SQ.connect({ topics: ['/topic/org/' + b.orgId + '/queue'], onEvent: load });
+      document.getElementById('tiles').innerHTML = b.counters.map(c => `<div class="col-6 col-lg-3"><div class="tile ${c.token ? 'live' : ''}"><div class="text-uppercase opacity-75">Counter ${c.number}</div>
+        <div class="code my-2">${c.token ? SQ.esc(c.token) : (c.open ? '&mdash;' : 'Closed')}</div><div class="small opacity-75">${SQ.esc(c.department)}</div></div></div>`).join('');
+      document.getElementById('depts').innerHTML = b.departments.map(d => `<div class="col-6 col-lg-3"><div class="p-3 rounded" style="background:#151c38"><div class="opacity-75">${SQ.esc(d.name)}</div><div class="fs-2 fw-bold">${d.waiting} waiting</div></div></div>`).join('');
+    } catch (e) { document.getElementById('orgName').textContent = 'Board unavailable'; }
+  }
+  const tick = () => document.getElementById('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  tick(); setInterval(tick, 10000); load(); setInterval(load, 10000);
+  
+</script>
+</body>
+</html>
