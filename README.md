@@ -20,6 +20,20 @@ registers itself and becomes its own admin.
                      PostgreSQL  (H2 file DB for zero-setup dev)
 ```
 
+## Documentation
+
+Detailed documentation is in [`docs/`](docs/README.md):
+[Installation](docs/installation.md) ·
+[User guide with screenshots](docs/user-guide.md) ·
+[Architecture](docs/architecture.md) ·
+[Queue rules](docs/queue-rules.md) ·
+[Waiting-time prediction](docs/waiting-time-prediction.md) ·
+[Database](docs/database.md) ·
+[API reference](docs/api-reference.md) ·
+[Configuration and security](docs/configuration-and-security.md) ·
+[Testing](docs/testing.md) ·
+[Demo and viva guide](docs/demo-and-viva.md)
+
 ## Quick start
 
 **Requirements:** Java 21, Maven, Python 3.10+. (PostgreSQL optional.)
@@ -63,7 +77,7 @@ If the ML service is not running the app keeps working and falls back to the cla
 ## Suggested demo script (5 minutes)
 
 0. **Multi-branch**: ABC Hospital has *Main Campus* and *City Clinic*, XYZ Bank has *Mumbai Fort* and *Bandra*. As a customer click **Find nearest branch** (browser location) and note the distance ordering; take a token at City Clinic, then log in as `staff6@abc.com` (City Clinic) vs `staff1@abc.com` (Main Campus) — only City Clinic's counter sees it. In the admin console use the **branch switcher** (top bar) and the **Branch comparison** table.
-1. **Admin** (`admin@abc.com`) → *Live queues* → **Simulate 10 walk-ins** → *Dashboard*: KPIs, charts, peak hours (11 AM = very high), and the **smart counter recommendation** (“Long queue detected … Open Counter 3”) → *Counters* → activate Counter 3.
+1. **Admin** (`admin@abc.com`) → *Counters* → switch off Counter 2 at Main Campus → *Live queues* → **Simulate 10 walk-ins** four times → *Dashboard*: KPIs, charts, peak hours (11 AM = very high) and the **smart counter recommendation** (“Long queue detected … Open Counter 2”) → **Open counter**. Full script: [Demo and viva guide](docs/demo-and-viva.md).
 2. **Customer** (`demo@demo.com`) → *Get token* → ABC Hospital → Doctor Consultation → **Get token**: token, people ahead, AI-estimated wait.
 3. **Staff** (`staff1@abc.com`, second browser window) → **CALL NEXT** … → the customer's screen flips to *“It's your turn! Proceed to Counter 1”* instantly with a toast notification (WebSocket, no refresh). Try **Hold / Skip / Recall / Transfer / Complete**.
 4. **Customer** → rate the visit (3 star ratings + comment) → **Admin → Feedback** shows it.
