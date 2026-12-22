@@ -23,7 +23,7 @@ public class CustomerController {
     }
 
     @PostMapping("/tokens") TokenView take(@AuthenticationPrincipal AuthUser u, @Valid @RequestBody TakeToken r) {
-        return queue.view(queue.issueToken(u.id(), r.serviceId(), TokenType.WALK_IN, false, null));
+        return queue.view(queue.takeToken(u.id(), r.serviceId()));
     }
 
     @GetMapping("/tokens/active") List<TokenView> active(@AuthenticationPrincipal AuthUser u) {

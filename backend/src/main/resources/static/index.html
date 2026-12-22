@@ -25,6 +25,7 @@
             <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#pCust">I'm a customer</a></li>
             <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#pOrg">Register organization</a></li>
           </ul>
+          <div id="scanNote" class="alert alert-info py-2 d-none"></div>
           <div class="tab-content">
             <div class="tab-pane fade show active" id="pLogin">
               <form id="fLogin">
@@ -73,19 +74,24 @@
 </div>
 <script src="vendor/bootstrap.bundle.min.js"></script><script src="js/common.js"></script>
 <script>
+  // opened from a branch QR code (?branch=5): customers continue to that branch after login or sign-up
+  function landing(role) { return SQ.home(role) + (role === 'CUSTOMER' ? SQ.branchQuery() : ''); }
   // already logged in? go straight to the right dashboard
-  if (SQ.store.token && SQ.store.user) location.replace(SQ.home(SQ.store.user.role));
+  if (SQ.store.token && SQ.store.user) location.replace(landing(SQ.store.user.role));
   const err = document.getElementById('err');
   const show = m => { err.textContent = m; err.classList.toggle('d-none', !m); };
   async function go(path, body, btn) {
     show(''); btn.disabled = true;
-    try { const s = await SQ.api.post(path, body); SQ.saveSession(s); location.href = SQ.home(s.user.role); }
+    try { const s = await SQ.api.post(path, body); SQ.saveSession(s); location.href = landing(s.user.role); }
     catch (e) { show(e.message); } finally { btn.disabled = false; }
   }
   const v = id => document.getElementById(id).value;
   fLogin.onsubmit = e => { e.preventDefault(); go('/api/auth/login', { email: v('lEmail'), password: v('lPass') }, e.submitter); };
   fCust.onsubmit = e => { e.preventDefault(); go('/api/auth/register', { name: v('cName'), email: v('cEmail'), phone: v('cPhone'), password: v('cPass') }, e.submitter); };
   fOrg.onsubmit = e => { e.preventDefault(); go('/api/auth/register-organization', { organizationName: v('oName'), type: v('oType'), address: v('oAddr'), phone: v('oPhone'), adminName: v('oAdmin'), email: v('oEmail'), password: v('oPass') }, e.submitter); };
+  if (SQ.branchQuery()) SQ.api.get('/api/public/branches/' + SQ.branchQuery().split('=')[1]).then(b => {
+    const n = document.getElementById('scanNote'); n.textContent = `Log in or sign up to join the queue at ${b.orgName} - ${b.name}.`; n.classList.remove('d-none');
+  }).catch(() => {});
   document.querySelectorAll('.demo').forEach(b => b.onclick = () => { lEmail.value = b.dataset.e; lPass.value = b.dataset.p; new bootstrap.Tab(document.querySelector('a[href="#pLogin"]')).show(); });
 </script>
 </body>

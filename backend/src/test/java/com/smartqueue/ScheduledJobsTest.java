@@ -59,6 +59,18 @@ class ScheduledJobsTest {
         queue.checkDelays(); queue.checkDelays();
         assertEquals(1, count("DELAYED"), "alerted exactly once");
     }
+    @Test void yesterdaysTokensExpireAndNoLongerBlockTheCustomer() {
+        QueueToken old = queue.issueToken(cust.getId(), svc.getId(), TokenType.WALK_IN, false, null);
+        queue.callNext(staff.getId());                                // left at the counter: must not block it either
+        assertEquals(0, queue.expireOldTokens(), "today's tokens stay");
+        QueueToken x = tokens.findById(old.getId()).orElseThrow();
+        x.setCreatedAt(Instant.now().minus(Duration.ofDays(1))); tokens.save(x);
+        assertThrows(ApiException.class, () -> queue.issueToken(cust.getId(), svc.getId(), TokenType.WALK_IN, false, null));
+        assertEquals(1, queue.expireOldTokens()); assertEquals(0, queue.expireOldTokens());
+        assertEquals(TokenStatus.CANCELLED, tokens.findById(old.getId()).orElseThrow().getStatus());
+        QueueToken fresh = queue.issueToken(cust.getId(), svc.getId(), TokenType.WALK_IN, false, null);
+        assertEquals(fresh.getId(), queue.callNext(staff.getId()).getId());
+    }
     @Test void delayedAlertSkipsTokensAlreadyBeingServed() {
         QueueToken t = queue.issueToken(cust.getId(), svc.getId(), TokenType.WALK_IN, false, null);
         queue.callNext(staff.getId());

@@ -58,7 +58,7 @@ cd ml-service && python3 -m venv .venv && .venv/bin/pip install -r requirements.
 cd backend && mvn spring-boot:run          # tests: mvn test
 ```
 If the ML service is not running the app keeps working and falls back to the classic formula
-(`people ahead × avg service time ÷ active counters`); the customer UI then shows "Estimate" instead of "AI estimate".
+(`people ahead × avg service time ÷ active counters`, plus the time left for customers being served); the customer UI then shows "Estimate" instead of "AI estimate".
 
 ## Suggested demo script (5 minutes)
 
@@ -67,9 +67,14 @@ If the ML service is not running the app keeps working and falls back to the cla
 2. **Customer** (`demo@demo.com`) → *Get token* → ABC Hospital → Doctor Consultation → **Get token**: token, people ahead, AI-estimated wait.
 3. **Staff** (`staff1@abc.com`, second browser window) → **CALL NEXT** … → the customer's screen flips to *“It's your turn! Proceed to Counter 1”* instantly with a toast notification (WebSocket, no refresh). Try **Hold / Skip / Recall / Transfer / Complete**.
 4. **Customer** → rate the visit (3 star ratings + comment) → **Admin → Feedback** shows it.
-5. **Appointments**: customer → *Get token → Book* → pick a slot → *Appointments → Check in* → gets a **priority token** that jumps the walk-in queue.
-6. **Admin → Display board** opens `board.html?org=1`, a TV-style "now serving" screen.
-7. **Admin → Settings & AI → Re-train model** shows the model's error vs. the plain formula.
+5. **Walk-in without a phone**: Staff → *Add walk-in customer* → choose the service → **Give token** → *Print ticket*.
+   **QR code**: Admin → *Branches* → **QR** → type this computer's network address (phones cannot open `localhost`) → print, or scan it with a phone on the same Wi-Fi.
+6. **Appointments**: customer → *Get token → Book* → pick a slot → *Appointments → Check in* → gets a **priority token** that jumps the walk-in queue.
+7. **Admin → Display board** opens `board.html?org=1`, a TV-style "now serving" screen.
+8. **Admin → Settings & AI → Re-train model** shows the model's error vs. the plain formula.
+
+> **Presenting outside 09:00-17:00?** Customers can only take tokens during a branch's opening hours. Change the hours under
+> Admin → *Branches*, or start with `ENFORCE_OPENING_HOURS=false ./run-local.sh`.
 
 ## Features → requirement checklist
 
@@ -82,7 +87,8 @@ If the ML service is not running the app keeps working and falls back to the cla
 | Waiting-time prediction (queue, counters, avg service time, hour, weekday, history) | `PredictionService` + `ml-service/` |
 | Peak-hour detection (LOW / MEDIUM / HIGH / VERY HIGH) | `AnalyticsService.peakHours` |
 | Smart counter recommendation | `AnalyticsService.recommendations` |
-| Appointment + walk-in | `AppointmentService` (slots, booking, check-in → priority token) |
+| Appointment + walk-in | `AppointmentService` (slots, booking, check-in → priority token); `QueueService.addWalkIn` (staff give a printed token to people without a phone or account) |
+| Branch QR code | Admin → Branches → QR (`vendor/qrcode.js`, drawn in the browser); opens `customer.html?branch=ID` and survives login/sign-up |
 | Notifications: token created, approaching, counter assigned/called, delayed, appointment reminder, completed | `NotificationService`, `QueueService`, `Jobs` — in-app + WebSocket push; e-mail optional |
 | WebSocket real-time updates | `WebSocketConfig`, `EventPublisher` (STOMP) |
 | Multi-branch + location | `Branch` entity; per-branch queues, counters, staff, hours and analytics; nearest-branch by distance (haversine on branch latitude/longitude, no map API key); OpenStreetMap links to view a branch. Embedded interactive maps/Google Maps are not included |
@@ -92,17 +98,19 @@ If the ML service is not running the app keeps working and falls back to the cla
 `ml-service/model.py` does **not** predict minutes directly. It learns a *multiplier* on the textbook formula:
 
 ```
-base = people_ahead × avg_service_minutes ÷ active_counters
+base = when the next counter is free for you: customers being served finish first, then the people ahead are
+       spread over the counters (≈ people_ahead × avg_service_minutes ÷ active_counters)
 wait = base × m(hour, weekday, load per counter, counters, avg service, weekend, lunch)
 ```
+If a counter is free right now the answer is simply 0 and no prediction label is shown.
 `m` is learned by a scikit-learn `GradientBoostingRegressor`. Predicting a ratio lets the model handle queue lengths
 longer than any it has seen (a tree can't extrapolate raw minutes, but it can extrapolate a base × factor).
 
-* **Training data** — every completed token stores a snapshot taken *when the customer joined* (people ahead, active
-  counters, avg service time) plus the real wait. The backend sends these to `POST /train` at start-up and every night (02:30), and on demand
+* **Training data** — every completed token stores a snapshot taken *when the customer joined* (work ahead including
+  customers being served, active counters, avg service time) plus the real wait up to the **first** call, so holds and transfers do not distort it. The backend sends these to `POST /train` at start-up and every night (02:30), and on demand
   from the admin screen.
 * **Cold start** — until ~60 real rows exist the model trains on a small synthetic prior (rush hours slower, weekends calmer); as real data grows the prior's weight fades.
-* **Seed data result** (14 simulated days, 567 training rows, 20 % hold-out): mean error **2.6 min vs 3.7 min** for the plain formula.
+* **Seed data result** (14 simulated days, 1040 training rows, 20 % hold-out): mean error **2.5 min vs 2.75 min** for the formula alone. The gap is small because the formula now counts customers being served; numbers change a little with the day you seed.
   Note this data is *simulated by this project*, so treat it as a demonstration that the pipeline works, not as a real-world accuracy claim.
 * `avg_service_minutes` per service = last 14 days of real completed tokens, blended with the default you configure (acts like 3 pseudo-observations).
 
@@ -116,6 +124,10 @@ longer than any it has seen (a tree can't extrapolate raw minutes, but it can ex
 * All queue mutations run under one lock + one DB transaction, so two counters can never call the same token (covered by a concurrency test).
 * Notification triggers: token created · **approaching** (≤ N people ahead, N configurable) · **called** (with counter number) · **delayed** (real wait > promise + 15 min) · appointment reminder (30 min before) · completed (with rating prompt).
 
+* Customers can take a token only during the branch's opening hours; appointments can be booked any time and staff may add walk-ins any time. A deactivated branch accepts nobody.
+* Tokens not finished by midnight are closed as `CANCELLED` ("Expired at end of day"), nightly and at start-up.
+* Deactivating a staff account ends their open session at once and puts the customer at their counter back in the queue at the same place.
+
 ## REST API (all JSON; `Authorization: Bearer <jwt>`)
 
 | Area | Endpoints |
@@ -123,7 +135,7 @@ longer than any it has seen (a tree can't extrapolate raw minutes, but it can ex
 | Auth | `POST /api/auth/register` · `/register-organization` · `/login` · `GET /api/auth/me` |
 | Public | `GET /api/public/organizations[?q=]` · `/organizations/{id}[?lat=&lng=]` (branches, nearest first when a location is given) · `/branches/{id}` (services + live queue) · `/branches/{id}/board` · `/services/{id}/slots?date=` |
 | Customer | `POST /api/customer/tokens` · `GET /tokens/active` · `/tokens/history` · `/tokens/{id}` · `POST /tokens/{id}/cancel` · `/tokens/{id}/feedback` · `POST/GET /appointments` · `/appointments/{id}/checkin` · `/appointments/{id}/cancel` · `GET /notifications` · `POST /notifications/read` |
-| Staff | `GET /api/staff/counter` · `POST /counter/call-next` · `/tokens/{id}/start|complete|skip|hold|recall|transfer` |
+| Staff | `GET /api/staff/counter` · `POST /walk-ins` · `POST /counter/call-next` · `/tokens/{id}/start|complete|skip|hold|recall|transfer` |
 | Admin | `/api/admin/organization` · `branches` · `departments` · `services` · `counters` (+`/toggle`) · `staff` · `queues` · `appointments` · `customers` · `feedback` · `analytics/summary|charts|peak-hours|recommendations|branches` (all except `branches` accept `?branchId=`; `queues`, `counters`, `departments`, `services` too) · `POST ml/retrain` · `POST demo/traffic` |
 | WebSocket | `ws://host/ws` (STOMP). Subscribe `/topic/org/{orgId}/queue` (queue changed) and `/user/queue/notifications` (private; send the JWT in the CONNECT `Authorization` header) |
 | ML service | `POST :5000/predict` · `POST :5000/train` · `GET :5000/health` |
@@ -141,16 +153,16 @@ query is scoped to it (cross-organization access returns 403 — checked manuall
 ```
 backend/    Spring Boot app  (src/main/java/com/smartqueue/{model,repo,service,web,security,config})
             static frontend in src/main/resources/static  (vendor/ = Bootstrap, Chart.js, STOMP — works offline)
-            tests in src/test  (22 tests: queue rules, priority, concurrency, notifications, multi-branch, migration, security, scheduled jobs)
-            tests/api_test.py      end-to-end REST test (170 checks) - run against a running app:  python3 tests/api_test.py
-            tests/ui_test.js       browser test (61 checks, Playwright) - run against a running app:  node tests/ui_test.js
+            tests in src/test  (31 tests: queue rules, estimates, walk-ins, opening hours, priority, concurrency, notifications, multi-branch, migration, security, scheduled jobs)
+            tests/api_test.py      end-to-end REST test (189 checks; `BASE_URL` for another address) - run against a running app:  python3 tests/api_test.py
+            tests/ui_test.js       browser test (75 checks, Playwright) - run against a running app:  node tests/ui_test.js
 ml-service/ Flask API + scikit-learn model
 docker-compose.yml · run-local.sh
 ```
 
 ## Configuration (`backend/src/main/resources/application.yml`)
 
-`JWT_SECRET` (**change in production**), `ML_URL`, `APP_TIMEZONE` (e.g. `Asia/Kolkata`; defaults to the server's zone — it decides what "today" and the opening hours mean), `SEED_DEMO=false` to start empty,
+`JWT_SECRET` (**change in production**), `ML_URL`, `APP_TIMEZONE` (e.g. `Asia/Kolkata`; defaults to the server's zone — it decides what "today" and the opening hours mean), `SEED_DEMO=false` to start empty, `ENFORCE_OPENING_HOURS=false` to allow tokens at any time,
 `app.mail.enabled=true` + `spring.mail.*` to send e-mails, `app.recommend.*` thresholds.
 
 ## Known limitations (be upfront about these in your report)
@@ -158,6 +170,7 @@ docker-compose.yml · run-local.sh
 * **Single server instance**: the queue lock and the STOMP broker are in-process. Scaling to several instances needs a DB row lock / `SELECT … FOR UPDATE SKIP LOCKED` and an external broker (RabbitMQ/Redis).
 * JWT is kept in `localStorage` (fine for a college project; use httpOnly cookies for production). There is no password reset or e-mail verification.
 * Appointment slots are fixed-length per service within the organization's opening hours; there is no holiday calendar.
+* Walk-ins without an account get a printed ticket and watch the display board; they receive no notifications.
 * Customer notifications are in-app (+ browser notification when the tab is hidden) and optional e-mail; no SMS/push.
 * Appointment reminders, “queue delayed” alerts and missed-appointment handling are unit-tested by calling the job methods directly; the timers themselves (60 s / 02:30 nightly re-train) are not waited for.
 * Demo history is simulated; real accuracy of the ML model depends on real data.

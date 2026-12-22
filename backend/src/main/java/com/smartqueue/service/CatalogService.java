@@ -48,6 +48,7 @@ public class CatalogService {
         m.put("id", b.getId()); m.put("name", b.getName()); m.put("address", b.getAddress()); m.put("phone", b.getPhone());
         m.put("latitude", b.getLatitude()); m.put("longitude", b.getLongitude());
         m.put("openTime", b.getOpenTime().toString()); m.put("closeTime", b.getCloseTime().toString());
+        m.put("active", b.isActive()); m.put("openNow", queue.isOpenNow(b));
         m.put("waiting", tokens.findByBranchIdAndStatusIn(b.getId(), List.of(TokenStatus.WAITING)).size());
         m.put("activeCounters", counters.findByBranchIdOrderByNumber(b.getId()).stream().filter(Counter::isOperational).count());
         Double d = lat != null && lng != null && b.getLatitude() != null && b.getLongitude() != null

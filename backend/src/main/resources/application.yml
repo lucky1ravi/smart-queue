@@ -35,6 +35,7 @@ app:
   mail:
     enabled: false                       # set true and fill spring.mail.* to send e-mails
     from: no-reply@smartqueue.local
+  enforce-opening-hours: ${ENFORCE_OPENING_HOURS:true}   # false = customers can take tokens at any time (evening demos)
   appointments:
     checkin-before-minutes: 60
   recommend:

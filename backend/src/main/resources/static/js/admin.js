@@ -103,17 +103,35 @@ async function queues() {
   const d = $('demoBtn'); if (d) d.onclick = async () => { try { const r = await api.post('/api/admin/demo/traffic?count=10'); SQ.toast(`${r.created} demo customers joined the queues`, 'success'); queues(); } catch (e) { SQ.fail(e); } };
 }
 
+// ------------------------------------------------------------------ branch QR poster
+const qrModal = new bootstrap.Modal($('qrModal'));
+let qrBranch = null;
+function showQr(b) { qrBranch = b; $('qrBase').value = localStorage.getItem('sq_public_url') || location.origin; drawQr(); qrModal.show(); }
+function drawQr() {
+  let base; try { base = new URL($('qrBase').value.trim()); } catch { base = null; }
+  const ok = base && /^https?:$/.test(base.protocol);
+  $('qrPrint').disabled = !ok; $('qrHint').classList.toggle('d-none', !ok || !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname));
+  if (!ok) { $('qrPoster').innerHTML = '<div class="text-danger py-4">Enter a full address such as http://192.168.1.20:8080</div>'; return; }
+  const link = `${base.origin}/customer.html?branch=${qrBranch.id}`, qr = qrcode(0, 'M'); qr.addData(link); qr.make();
+  $('qrPoster').innerHTML = `<h3 class="mb-0">${E(me.orgName)}</h3><div class="mb-2">${E(qrBranch.name)}</div><div class="qr-box" data-link="${E(link)}">${qr.createSvgTag({ cellSize: 6, margin: 24, scalable: true })}</div>
+    <div class="fw-semibold">Scan to join the queue</div><div class="small text-break">${E(link)}</div>`;
+}
+$('qrBase').oninput = drawQr;
+$('qrBase').onchange = () => { if (!$('qrPrint').disabled) localStorage.setItem('sq_public_url', $('qrBase').value.trim()); };
+$('qrPrint').onclick = () => SQ.printHtml($('qrPoster').innerHTML);
+
 // ------------------------------------------------------------------ branches
 async function branches() {
   await loadBranches(); const l = branchList; if (current !== 'branches') return;
   $('view').innerHTML = card('Branches', table(['Branch', 'Address', 'Phone', 'Hours', 'Location', 'Departments', 'Counters', 'Active', ''], l.map(b => `<tr><td><strong>${E(b.name)}</strong></td><td>${E(b.address || '')}</td><td>${E(b.phone || '')}</td><td>${E(b.openTime)}-${E(b.closeTime)}</td>
       <td>${b.latitude != null ? `<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${b.latitude}&mlon=${b.longitude}#map=15/${b.latitude}/${b.longitude}">${b.latitude.toFixed(3)}, ${b.longitude.toFixed(3)}</a>` : '<span class="text-muted-sq">not set</span>'}</td>
-      <td>${b.departments}</td><td>${b.counters}</td><td>${yes(b.active)}</td><td class="text-end"><button class="btn btn-sm btn-outline-primary" data-e="${b.id}">Edit</button> <button class="btn btn-sm btn-outline-danger" data-d="${b.id}">Delete</button></td></tr>`)),
+      <td>${b.departments}</td><td>${b.counters}</td><td>${yes(b.active)}</td><td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-secondary" data-qr="${b.id}"><i class="bi bi-qr-code"></i> QR</button> <button class="btn btn-sm btn-outline-primary" data-e="${b.id}">Edit</button> <button class="btn btn-sm btn-outline-danger" data-d="${b.id}">Delete</button></td></tr>`)),
     '<button class="btn btn-primary btn-sm" id="add">+ Add branch</button>') +
     '<p class="small text-muted-sq">Each branch has its own departments, counters, staff, queues, opening hours and analytics. Latitude/longitude let customers find the <strong>nearest branch</strong> (no map API key needed - OpenStreetMap links are used for viewing).</p>';
   const f = b => [{ k: 'name', label: 'Branch name', required: true, value: b?.name }, { k: 'address', label: 'Address', value: b?.address }, { k: 'phone', label: 'Phone', value: b?.phone },
     { k: 'latitude', label: 'Latitude (optional)', type: 'number', step: 'any', value: b?.latitude, hint: 'e.g. 12.9716 - right-click a place in Google/OpenStreetMap maps to copy coordinates' }, { k: 'longitude', label: 'Longitude (optional)', type: 'number', step: 'any', value: b?.longitude },
     { k: 'openTime', label: 'Opens', type: 'time', value: b?.openTime ?? '09:00' }, { k: 'closeTime', label: 'Closes', type: 'time', value: b?.closeTime ?? '17:00' }, { k: 'active', label: 'Active (visible to customers)', type: 'checkbox', value: b ? b.active : true }];
+  document.querySelectorAll('[data-qr]').forEach(x => x.onclick = () => showQr(l.find(y => y.id == x.dataset.qr)));
   $('add').onclick = () => form('Add branch', f(), async v => { await api.post('/api/admin/branches', v); branches(); });
   document.querySelectorAll('[data-e]').forEach(x => x.onclick = () => { const b = l.find(y => y.id == x.dataset.e); form('Edit branch', f(b), async v => { await api.put('/api/admin/branches/' + b.id, v); branches(); }); });
   document.querySelectorAll('[data-d]').forEach(x => x.onclick = () => confirmDo('Delete this branch?', async () => { await api.del('/api/admin/branches/' + x.dataset.d); cache.branch = ''; branches(); }));

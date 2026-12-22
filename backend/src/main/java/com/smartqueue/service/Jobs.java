@@ -16,6 +16,14 @@ public class Jobs {
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
     public void delays() { try { queue.checkDelays(); } catch (Exception e) { log.warn("delay check failed", e); } }
 
+    /** Close yesterday's unserved tokens: every night, and at start-up in case the server was off overnight. */
+    @Scheduled(cron = "0 5 0 * * *", zone = "${app.timezone:}")
+    @EventListener(ApplicationReadyEvent.class)
+    public void expireOldTokens() {
+        try { int n = queue.expireOldTokens(); if (n > 0) log.info("Expired {} unserved tokens from previous days", n); }
+        catch (Exception e) { log.warn("expiring old tokens failed", e); }
+    }
+
     /** Re-train the waiting-time model with the latest completed tokens every night. */
     @Scheduled(cron = "0 30 2 * * *")
     public void nightlyRetrain() { log.info("Nightly ML retrain: {}", prediction.retrain()); }

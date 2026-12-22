@@ -31,11 +31,14 @@ public class QueueService {
     private final NotificationService notifications;
     private final EventPublisher events;
     private final TransactionTemplate tx;
+    private final boolean enforceHours;
     private final ReentrantLock lock = new ReentrantLock();
 
     public QueueService(TokenRepository tokens, ServiceTypeRepository services, CounterRepository counters,
                         UserRepository users, FeedbackRepository feedback, PredictionService prediction,
-                        NotificationService notifications, EventPublisher events, TransactionTemplate tx) {
+                        NotificationService notifications, EventPublisher events, TransactionTemplate tx,
+                        @org.springframework.beans.factory.annotation.Value("${app.enforce-opening-hours:true}") boolean enforceHours) {
+        this.enforceHours = enforceHours;
         this.tokens = tokens; this.services = services; this.counters = counters; this.users = users;
         this.feedback = feedback; this.prediction = prediction; this.notifications = notifications;
         this.events = events; this.tx = tx;
@@ -63,17 +66,45 @@ public class QueueService {
     private Instant startOfToday() { return LocalDate.now(prediction.zone()).atStartOfDay(prediction.zone()).toInstant(); }
 
     // ------------------------------------------------------------------ issuing
+    /** Can customers join this branch's queues by themselves right now? */
+    public boolean isOpenNow(Branch b) {
+        if (!b.isActive()) return false;
+        LocalTime n = LocalTime.now(prediction.zone());
+        return !enforceHours || (!n.isBefore(b.getOpenTime()) && n.isBefore(b.getCloseTime()));
+    }
+
+    /** A customer joins a queue from the app: only during the branch's opening hours. */
+    public QueueToken takeToken(Long customerId, Long serviceId) {
+        Branch b = services.findById(serviceId).orElseThrow(() -> ApiException.notFound("Service")).getDepartment().getBranch();
+        if (b.isActive() && !isOpenNow(b))
+            throw ApiException.conflict(b.getName() + " is closed now. Opening hours: " + b.getOpenTime() + "-" + b.getCloseTime() + ". You can book an appointment instead.");
+        return issueToken(customerId, serviceId, TokenType.WALK_IN, false, null);
+    }
+
+    /** Staff add a customer who has no phone or account. Allowed outside opening hours: the staff member decides at the door. */
+    public QueueToken addWalkIn(Long staffId, Long serviceId, String guestName) {
+        return locked(() -> {
+            Counter c = counterOf(staffId);
+            ServiceType s = services.findById(serviceId).orElseThrow(() -> ApiException.notFound("Service"));
+            if (!s.getDepartment().getBranch().getId().equals(c.getBranch().getId())) throw ApiException.forbidden("This service belongs to another branch");
+            String name = guestName == null || guestName.isBlank() ? null : guestName.trim();
+            return issueToken(null, serviceId, TokenType.WALK_IN, false, t -> t.setGuestName(name));
+        });
+    }
+
+    /** customerId is null for a walk-in added by staff. */
     public QueueToken issueToken(Long customerId, Long serviceId, TokenType type, boolean priority, Consumer<QueueToken> hook) {
         return locked(() -> {
             ServiceType s = services.findById(serviceId).orElseThrow(() -> ApiException.notFound("Service"));
             if (!s.isActive()) throw ApiException.bad("This service is currently not available");
-            AppUser customer = users.findById(customerId).orElseThrow(() -> ApiException.notFound("Customer"));
             Department dept = s.getDepartment();
+            if (!dept.getBranch().isActive()) throw ApiException.conflict("This branch is not accepting customers");
+            AppUser customer = customerId == null ? null : users.findById(customerId).orElseThrow(() -> ApiException.notFound("Customer"));
             Organization org = dept.getOrganization();
 
-            long mine = tokens.findByCustomerIdAndStatusIn(customerId, OPEN).stream()
+            long mine = customer == null ? 0 : tokens.findByCustomerIdAndStatusIn(customerId, OPEN).stream()
                     .filter(t -> t.getOrganization().getId().equals(org.getId())).count();
-            if (mine >= org.getMaxActiveTokensPerCustomer())
+            if (customer != null && mine >= org.getMaxActiveTokensPerCustomer())
                 throw ApiException.conflict("You already have an active token at " + org.getName() + ". Cancel it first.");
 
             List<QueueToken> waiting = waitingSorted(dept.getId());
@@ -90,6 +121,7 @@ public class QueueService {
             t.setCode(s.getPrefix() + "-" + t.getSeq());
             t.setAheadAtJoin(ahead); t.setCountersAtJoin(est.activeCounters());
             t.setAvgServiceAtJoin(est.avgServiceMinutes()); t.setEstimatedWaitAtJoin(est.minutes());
+            t.setWorkAheadAtJoin(est.workAhead());
             t.setApproachingNotified(ahead < org.getApproachingThreshold());   // already close: no extra ping
             t = tokens.save(t);
             if (hook != null) hook.accept(t);
@@ -119,7 +151,7 @@ public class QueueService {
 
     // ------------------------------------------------------------------ staff actions
     private Counter counterOf(Long staffId) {
-        return counters.findByStaffId(staffId).orElseThrow(() -> ApiException.bad("No counter is assigned to you yet. Ask your administrator."));
+        return counters.findByStaffId(staffId).filter(c -> c.getStaff().isActive()).orElseThrow(() -> ApiException.bad("No counter is assigned to you yet. Ask your administrator."));
     }
 
     private Optional<QueueToken> current(Counter c) {
@@ -144,6 +176,7 @@ public class QueueService {
 
     private QueueToken doCall(QueueToken t, Counter c) {
         t.setStatus(TokenStatus.CALLED); t.setCounter(c); t.setCalledAt(Instant.now()); t.setStartedAt(null);
+        if (t.getFirstCalledAt() == null) t.setFirstCalledAt(t.getCalledAt());
         tokens.save(t);
         notifications.notify(t.getCustomer(), "CALLED", "🔔 Your token " + t.getCode() + " is being called. Please proceed to Counter " + c.getNumber() + ".", t.getId());
         afterChange(t, "CALLED");
@@ -245,6 +278,34 @@ public class QueueService {
         });
     }
 
+    /** Puts the customer of a staff member who lost access back in the queue, at their old place. */
+    public void releaseTokensOf(Long staffId) {
+        locked(() -> {
+            counters.findByStaffId(staffId).flatMap(this::current).ifPresent(t -> {
+                t.setStatus(TokenStatus.WAITING); t.setCounter(null); t.setStartedAt(null);
+                tokens.save(t);
+                notifications.notify(t.getCustomer(), "RECALLED", "↩️ Counter closed. Token " + t.getCode() + " keeps its place and will be called again soon.", t.getId());
+                afterChange(t, "RELEASED");
+            });
+            return null;
+        });
+    }
+
+    /** Closes tokens left over from previous days, so they neither sit in today's queue nor block their owner. */
+    public int expireOldTokens() {
+        return locked(() -> {
+            List<QueueToken> old = tokens.findByStatusInAndCreatedAtBefore(List.of(TokenStatus.WAITING, TokenStatus.CALLED,
+                    TokenStatus.SERVING, TokenStatus.HELD, TokenStatus.SKIPPED), startOfToday());
+            for (QueueToken t : old) {
+                t.setStatus(TokenStatus.CANCELLED); t.setCompletedAt(Instant.now()); t.setNote("Expired at end of day");
+                tokens.save(t);
+                notifications.notify(t.getCustomer(), "CANCELLED", "Token " + t.getCode() + " at " + t.getOrganization().getName() + " expired at the end of the day.", t.getId());
+            }
+            old.stream().map(t -> t.getOrganization().getId()).distinct().forEach(o -> events.queueChanged(o, null, "EXPIRED"));
+            return old.size();
+        });
+    }
+
     private void afterChange(QueueToken t, String reason) {
         refreshApproaching(t.getDepartment().getId());
         events.queueChanged(t.getOrganization().getId(), t.getDepartment().getId(), reason);
@@ -314,9 +375,9 @@ public class QueueService {
     }
 
     public StaffTokenView staffView(QueueToken t) {
-        Instant end = t.getCalledAt() != null ? t.getCalledAt() : Instant.now();
+        Instant end = t.waitEndedAt() != null && t.getStatus() != TokenStatus.WAITING ? t.waitEndedAt() : Instant.now();
         return new StaffTokenView(t.getId(), t.getCode(), t.getService().getName(),
-                t.getCustomer() == null ? "Walk-in" : t.getCustomer().getName(), t.getStatus().name(), t.getType().name(),
+                t.displayName(), t.getStatus().name(), t.getType().name(),
                 t.isPriority(), Math.max(0, Duration.between(t.getCreatedAt(), end).toMinutes()), t.getCreatedAt(),
                 t.getCounter() == null ? null : t.getCounter().getNumber(), t.getNote());
     }

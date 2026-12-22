@@ -55,6 +55,8 @@ public class AppointmentService {
     public Appointment book(Long customerId, Long serviceId, LocalDateTime slotStart) {
         synchronized (bookLock) {
             return tx.execute(st -> {
+                ServiceType wanted = services.findById(serviceId).orElseThrow(() -> ApiException.notFound("Service"));
+                if (!wanted.isActive() || !wanted.getDepartment().getBranch().isActive()) throw ApiException.conflict("This service is not accepting appointments");
                 var slot = slots(serviceId, slotStart.toLocalDate()).stream()
                         .filter(m -> m.get("start").equals(slotStart.toString())).findFirst()
                         .orElseThrow(() -> ApiException.bad("That is not a valid slot for this service"));

@@ -48,6 +48,12 @@
       </div>
     </div>
     <div class="col-lg-7">
+      <div class="card mb-4"><div class="card-header"><i class="bi bi-person-plus"></i> Add walk-in customer <span class="small text-muted-sq fw-normal">- no phone or account needed</span></div>
+        <div class="card-body"><form id="walkForm" class="row g-2">
+          <div class="col-md-5"><label class="visually-hidden" for="walkSvc">Service</label><select id="walkSvc" class="form-select" required></select></div>
+          <div class="col-md-4"><label class="visually-hidden" for="walkName">Name</label><input id="walkName" class="form-control" maxlength="100" placeholder="Name (optional)" autocomplete="off"></div>
+          <div class="col-md-3"><button class="btn btn-primary w-100"><i class="bi bi-ticket-perforated"></i> Give token</button></div>
+        </form></div></div>
       <div class="card mb-4"><div class="card-header d-flex justify-content-between"><span><i class="bi bi-list-ol"></i> Waiting queue</span><span class="small text-muted-sq">priority (appointment) tokens go first</span></div>
         <div class="table-responsive" style="max-height:340px"><table class="table table-sm mb-0"><thead><tr><th>#</th><th>Token</th><th>Service</th><th>Customer</th><th>Waited</th></tr></thead><tbody id="waitRows"></tbody></table></div></div>
       <div class="card mb-4"><div class="card-header"><i class="bi bi-pause-circle"></i> On hold / skipped</div>
@@ -57,6 +63,11 @@
     </div>
   </div>
 </main>
+<div class="modal fade" id="ticketModal" tabindex="-1" aria-labelledby="ticketTitle"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title" id="ticketTitle">Walk-in token</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <div class="modal-body text-center" id="ticketBody"></div>
+  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Close</button><button class="btn btn-primary" id="ticketPrint"><i class="bi bi-printer"></i> Print ticket</button></div>
+</div></div></div>
 <script src="vendor/bootstrap.bundle.min.js"></script><script src="vendor/stomp.umd.min.js"></script><script src="js/common.js"></script><script src="js/staff.js"></script>
 </body>
 </html>

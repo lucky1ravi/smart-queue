@@ -184,6 +184,99 @@ class QueueFlowTest {
         assertEquals(0.0, CatalogService.distanceKm(10, 10, 10, 10), 1e-9);
     }
 
+    // ------------------------------------------------------------ waiting time of the person who is next
+    void serving(AppUser staff, QueueToken t, double minutesAgo) {
+        queue.start(t.getId(), staff.getId());
+        QueueToken x = tokens.findById(t.getId()).orElseThrow();
+        x.setStartedAt(java.time.Instant.now().minusSeconds(Math.round(minutesAgo * 60))); tokens.save(x);
+    }
+
+    @Test void estimateIncludesCustomersAlreadyBeingServed() {
+        assertEquals(0, prediction.estimate(svc, 0).minutes());
+        assertNull(prediction.estimate(svc, 0).source(), "a free counter is not a prediction");
+        take(customer(1)); serving(staff1, queue.callNext(staff1.getId()), 1);
+        assertEquals(0, prediction.estimate(svc, 0).minutes(), "counter 2 is still free");
+        take(customer(2)); serving(staff2, queue.callNext(staff2.getId()), 4);
+        var next = prediction.estimate(svc, 0);                       // 6 min average: 5 and 2 minutes left
+        assertEquals("FORMULA", next.source());
+        assertEquals(2, next.minutes(), "the first counter to finish takes the next customer");
+        assertEquals(5, prediction.estimate(svc, 1).minutes());
+        assertEquals(8, prediction.estimate(svc, 2).minutes(), "counter 2 again: 2 + 6");
+    }
+
+    @Test void overrunningServiceNeverMeansZeroWait() {
+        c2.setActive(false); counters.save(c2);
+        take(customer(1)); serving(staff1, queue.callNext(staff1.getId()), 60);
+        assertEquals(2, prediction.estimate(svc, 0).minutes());       // 20% of 6 minutes, rounded up
+    }
+
+    // ------------------------------------------------------------ closed / deactivated branches
+    @Test void customersCanOnlyJoinDuringOpeningHours() {
+        var now = java.time.LocalTime.now(prediction.zone());
+        branch.setOpenTime(java.time.LocalTime.MIN); branch.setCloseTime(java.time.LocalTime.of(23, 59)); branches.save(branch);
+        assertEquals("D-1", queue.takeToken(customer(1).getId(), svc.getId()).getCode());
+        boolean morning = now.getHour() < 12;                          // a window that does not contain "now"
+        branch.setOpenTime(java.time.LocalTime.of(morning ? 13 : 1, 0)); branch.setCloseTime(java.time.LocalTime.of(morning ? 14 : 2, 0)); branches.save(branch);
+        AppUser late = customer(2);
+        var e = assertThrows(ApiException.class, () -> queue.takeToken(late.getId(), svc.getId()));
+        assertEquals(409, e.status().value()); assertTrue(e.getMessage().contains("closed"));
+        assertEquals("D-2", queue.addWalkIn(staff1.getId(), svc.getId(), null).getCode(), "staff may still let somebody in");
+    }
+
+    @Test void deactivatedBranchAcceptsNobody() {
+        branch.setActive(false); branches.save(branch);
+        AppUser u = customer(1);
+        assertThrows(ApiException.class, () -> take(u));
+        assertThrows(ApiException.class, () -> queue.takeToken(u.getId(), svc.getId()));
+        assertThrows(ApiException.class, () -> queue.addWalkIn(staff1.getId(), svc.getId(), "X"));
+    }
+
+    // ------------------------------------------------------------ walk-ins without an account
+    @Test void walkInGoesThroughTheWholeFlowWithoutAnAccount() {
+        take(customer(1));
+        QueueToken w = queue.addWalkIn(staff1.getId(), svc.getId(), "  Mrs. Rao ");
+        QueueToken anonymous = queue.addWalkIn(staff1.getId(), svc.getId(), " ");
+        assertEquals("D-2", w.getCode()); assertEquals(1, queue.view(w).peopleAhead());
+        assertEquals("Mrs. Rao", queue.staffView(w).customerName()); assertEquals("Walk-in", queue.staffView(anonymous).customerName());
+        QueueToken first = queue.callNext(staff1.getId()); queue.complete(first.getId(), staff1.getId());
+        assertEquals(w.getId(), queue.callNext(staff1.getId()).getId());
+        queue.hold(w.getId(), staff1.getId()); queue.recall(w.getId(), staff1.getId());
+        queue.callNext(staff1.getId()); queue.skip(w.getId(), staff1.getId()); queue.recall(w.getId(), staff1.getId());
+        queue.callNext(staff1.getId()); queue.transfer(anonymous.getId(), staff1.getId(), svc.getId());
+        queue.callNext(staff1.getId()); queue.complete(w.getId(), staff1.getId());
+        assertEquals(TokenStatus.COMPLETED, tokens.findById(w.getId()).orElseThrow().getStatus());
+        assertEquals(3, ((Number) analytics.summary(org.getId(), null).get("customersToday")).intValue());
+    }
+
+    @Test void walkInOnlyAtTheStaffMembersOwnBranch() {
+        Branch b2 = otherBranch();
+        Department d2 = new Department(); d2.setOrganization(org); d2.setBranch(b2); d2.setName("X"); d2 = depts.save(d2);
+        ServiceType s2 = new ServiceType(); s2.setDepartment(d2); s2.setName("Other"); s2.setPrefix("O"); s2 = services.save(s2);
+        Long target = s2.getId();
+        assertEquals(403, assertThrows(ApiException.class, () -> queue.addWalkIn(staff1.getId(), target, null)).status().value());
+    }
+
+    // ------------------------------------------------------------ measured wait, lost staff access
+    @Test void measuredWaitEndsAtTheFirstCall() {
+        QueueToken t = take(customer(1));
+        queue.callNext(staff1.getId());
+        QueueToken x = tokens.findById(t.getId()).orElseThrow();       // pretend: joined 30 min ago, called 20 min ago
+        x.setCreatedAt(java.time.Instant.now().minusSeconds(1800)); x.setFirstCalledAt(java.time.Instant.now().minusSeconds(1200)); tokens.save(x);
+        queue.hold(t.getId(), staff1.getId()); queue.recall(t.getId(), staff1.getId()); queue.callNext(staff1.getId());
+        queue.transfer(t.getId(), staff1.getId(), svc.getId()); queue.callNext(staff1.getId()); queue.complete(t.getId(), staff1.getId());
+        assertEquals(10, tokens.findById(t.getId()).orElseThrow().waitedMinutes(), "hold and transfer must not lengthen the wait");
+        assertEquals(10.0, (double) analytics.summary(org.getId(), null).get("avgWaitMinutes"), 0.1);
+    }
+
+    @Test void deactivatedStaffCannotServeAndTheirCustomerIsRequeued() {
+        QueueToken a = take(customer(1)); take(customer(2));
+        queue.callNext(staff1.getId());
+        staff1.setActive(false); users.save(staff1); queue.releaseTokensOf(staff1.getId());
+        assertThrows(ApiException.class, () -> queue.callNext(staff1.getId()));
+        assertEquals(1, prediction.activeCounters(dept), "a counter without an active account is closed");
+        assertEquals(a.getId(), queue.callNext(staff2.getId()).getId(), "the customer kept their place");
+    }
+
     List<String> drain(AppUser staff) {
         List<String> got = new ArrayList<>();
         while (true) {

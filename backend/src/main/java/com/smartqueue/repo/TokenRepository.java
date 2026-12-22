@@ -13,6 +13,7 @@ public interface TokenRepository extends JpaRepository<QueueToken, Long> {
     List<QueueToken> findByCounterIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(Long counterId, Instant since);
     List<QueueToken> findByBranchIdAndStatusIn(Long branchId, Collection<TokenStatus> statuses);
     List<QueueToken> findByStatusIn(Collection<TokenStatus> statuses);
+    List<QueueToken> findByStatusInAndCreatedAtBefore(Collection<TokenStatus> statuses, Instant before);
     long countByServiceIdAndCreatedAtGreaterThanEqual(Long serviceId, Instant since);
     long countByDepartmentIdAndStatus(Long departmentId, TokenStatus status);
     List<QueueToken> findTop200ByServiceIdAndStatusAndCompletedAtAfterOrderByCompletedAtDesc(Long serviceId, TokenStatus s, Instant after);

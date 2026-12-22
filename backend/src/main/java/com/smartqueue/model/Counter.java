@@ -14,6 +14,6 @@ public class Counter {
     @ManyToOne private AppUser staff;
     private boolean active = true;
 
-    /** A counter is usable only when switched on and staffed. */
-    public boolean isOperational() { return active && staff != null; }
+    /** A counter is usable only when switched on and staffed by an active account. */
+    public boolean isOperational() { return active && staff != null && staff.isActive(); }
 }

@@ -23,7 +23,10 @@ function render() {
   $('btnNext').classList.toggle('d-none', !!cur); $('btnNext').disabled = !state.next || !c.active;
   $('curActions').classList.toggle('d-none', !cur);
   if (cur) { $('btnStart').disabled = cur.status !== 'CALLED'; }
-  $('xferSvc').innerHTML = state.services.map(s => `<option value="${s.id}">${SQ.esc(s.department)} - ${SQ.esc(s.name)}</option>`).join('');
+  // keep the choice while live updates re-render the screen
+  ['xferSvc', 'walkSvc'].forEach(id => { const was = $(id).value;
+    $(id).innerHTML = state.services.map(s => `<option value="${s.id}">${SQ.esc(s.department)} - ${SQ.esc(s.name)}</option>`).join('');
+    if (state.services.some(s => String(s.id) === was)) $(id).value = was; });
   $('stServed').textContent = state.stats.servedToday; $('stAvg').textContent = state.stats.avgServiceMinutes;
   $('waitRows').innerHTML = state.waiting.length ? state.waiting.map((t, i) => `<tr><td>${i + 1}</td><td><strong>${SQ.esc(t.code)}</strong> ${t.priority ? '<span class="badge text-bg-warning" title="Appointment">PRIORITY</span>' : ''}</td><td>${SQ.esc(t.serviceName)}</td><td>${SQ.esc(t.customerName)}</td><td>${t.waitedMinutes} min</td></tr>`).join('')
     : '<tr><td colspan="5" class="text-center text-muted-sq py-3">Nobody is waiting</td></tr>';
@@ -46,4 +49,22 @@ $('btnHold').onclick = () => act(`/api/staff/tokens/${cur()}/hold`, 'Token put o
 $('btnSkip').onclick = () => { if (confirm('Skip this token? The customer did not show up.')) act(`/api/staff/tokens/${cur()}/skip`, 'Token skipped'); };
 $('btnRecall').onclick = () => act(`/api/staff/tokens/${cur()}/recall`, 'Customer re-notified');
 $('btnTransfer').onclick = () => act(`/api/staff/tokens/${cur()}/transfer`, 'Token transferred', { serviceId: Number($('xferSvc').value) });
+
+// ------------------------------------------------------------------ walk-in customers
+const ticketModal = new bootstrap.Modal($('ticketModal'));
+$('walkForm').onsubmit = async e => {
+  e.preventDefault(); if (busy) return; busy = true; e.submitter && (e.submitter.disabled = true);
+  try {
+    const r = await SQ.api.post('/api/staff/walk-ins', { serviceId: Number($('walkSvc').value), name: $('walkName').value });
+    state = r.state; $('walkName').value = ''; render();
+    const t = r.token;
+    $('ticketBody').innerHTML = `<div class="fw-semibold">${SQ.esc(t.orgName)}</div><div class="small">${SQ.esc(t.branchName)}</div>
+      <div class="ticket-code-lg my-2">${SQ.esc(t.code)}</div><div>${SQ.esc(t.departmentName)} - ${SQ.esc(t.serviceName)}</div>
+      <div class="my-2"><strong>${t.peopleAhead}</strong> ahead &middot; about <strong>${t.estimatedWaitMinutes} min</strong></div>
+      <div class="small">${SQ.esc(SQ.fmt(t.createdAt))}</div><div class="small">Please watch the display board for your number.</div>`;
+    ticketModal.show();
+  } catch (err) { SQ.fail(err); } finally { busy = false; e.submitter && (e.submitter.disabled = false); }
+};
+$('ticketPrint').onclick = () => SQ.printHtml($('ticketBody').innerHTML);
+
 load(); setInterval(() => { if (!document.hidden && !busy) load(); }, 15000);

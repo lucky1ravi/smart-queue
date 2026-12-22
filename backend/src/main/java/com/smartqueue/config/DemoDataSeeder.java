@@ -118,7 +118,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 
         long[] free = new long[c];
         Arrays.fill(free, day.atTime(9, 0).atZone(z).toEpochSecond());
-        List<Long> starts = new ArrayList<>();
+        List<double[]> jobs = new ArrayList<>();                 // {start, end, avg minutes, counter} of everyone called so far
         Map<Long, Integer> seq = new HashMap<>();
         List<QueueToken> batch = new ArrayList<>();
         List<Feedback> fbs = new ArrayList<>();
@@ -132,10 +132,13 @@ public class DemoDataSeeder implements ApplicationRunner {
             t.setSeq(seq.merge(sv.getId(), 1, Integer::sum)); t.setCode(sv.getPrefix() + "-" + t.getSeq());
             t.setCreatedAt(a); t.setQueuedAt(a); t.setApproachingNotified(true); t.setDelayedNotified(true);
             long aSec = a.getEpochSecond();
-            int ahead = (int) starts.stream().filter(s -> s > aSec).count();
+            int ahead = (int) jobs.stream().filter(j -> j[0] > aSec).count();
             double avg = sv.getDefaultServiceMinutes();
             t.setAheadAtJoin(ahead); t.setCountersAtJoin(c); t.setAvgServiceAtJoin(avg);
-            t.setEstimatedWaitAtJoin((int) Math.ceil(ahead * avg / c));
+            double[] freeIn = new double[c];
+            for (double[] j : jobs) if (j[0] <= aSec && j[1] > aSec) freeIn[(int) j[3]] = PredictionService.remaining(j[2], (aSec - j[0]) / 60.0);
+            double base = PredictionService.baseWait(freeIn, ahead, avg);
+            t.setEstimatedWaitAtJoin((int) Math.ceil(base)); t.setWorkAheadAtJoin(base * c / avg);
 
             if (rnd.nextInt(100) < 6) {                       // customer gave up
                 t.setStatus(TokenStatus.CANCELLED); t.setCompletedAt(a.plusSeconds(120 + rnd.nextInt(900)));
@@ -146,7 +149,7 @@ public class DemoDataSeeder implements ApplicationRunner {
             long start = Math.max(aSec, free[idx]);
             long svcSec = Math.max(40, Math.round(avg * 60 * Math.exp(rnd.nextGaussian() * 0.35 - 0.06)));
             long end = start + svcSec;
-            free[idx] = end; starts.add(start);
+            free[idx] = end; jobs.add(new double[]{start, end, avg, idx});
 
             Counter counter = cs.get(idx % cs.size());
             if (!today || end <= now.getEpochSecond()) {

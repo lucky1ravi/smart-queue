@@ -21,10 +21,18 @@ const SQ = (() => {
   function saveSession(s) { localStorage.setItem('sq_token', s.token); localStorage.setItem('sq_user', JSON.stringify(s.user)); }
   function logout() { localStorage.removeItem('sq_token'); localStorage.removeItem('sq_user'); location.href = 'index.html'; }
   function home(role) { return { CUSTOMER: 'customer.html', STAFF: 'staff.html', ADMIN: 'admin.html' }[role] || 'index.html'; }
+  /** '?branch=5' when the page was opened from a branch QR code, else ''. Kept through login so the customer lands on that branch. */
+  function branchQuery() { const b = new URLSearchParams(location.search).get('branch'); return /^\d+$/.test(b || '') ? '?branch=' + b : ''; }
+  /** Prints only the given HTML (ticket, QR poster), not the page. */
+  function printHtml(html) {
+    let box = document.getElementById('printArea');
+    if (!box) { box = document.createElement('div'); box.id = 'printArea'; document.body.appendChild(box); }
+    box.innerHTML = html; window.print();
+  }
   function requireRole(role) {
     const u = store.user;
     if (!u || !store.token || u.role !== role) {
-      location.replace(u && store.token ? home(u.role) : 'index.html');
+      location.replace(u && store.token ? home(u.role) : 'index.html' + branchQuery());
       return { role, orgId: null, name: '', stub: true };       // page scripts keep running for a moment while the browser navigates
     }
     document.querySelectorAll('[data-user-name]').forEach(e => e.textContent = u.name);
@@ -71,5 +79,5 @@ const SQ = (() => {
   const badge = s => `<span class="badge text-bg-${statusBadge(s)}">${esc(s.replace('_', ' '))}</span>`;
   const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
-  return { store, esc, api, saveSession, logout, home, requireRole, toast, fail, connect, ago, fmt, hm, badge, today };
+  return { store, esc, api, saveSession, logout, home, branchQuery, printHtml, requireRole, toast, fail, connect, ago, fmt, hm, badge, today };
 })();

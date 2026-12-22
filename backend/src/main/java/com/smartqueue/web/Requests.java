@@ -10,6 +10,7 @@ public final class Requests {
                               @NotBlank String adminName, @NotBlank @Email String email,
                               @NotBlank @Size(min = 6, max = 100, message = "Password must be at least 6 characters") String password) {}
     public record TakeToken(@NotNull Long serviceId) {}
+    public record WalkIn(@NotNull Long serviceId, @Size(max = 100, message = "Name is too long") String name) {}
     public record Book(@NotNull Long serviceId, @NotBlank String slotStart) {}
     public record FeedbackReq(@Min(1) @Max(5) int serviceQuality, @Min(1) @Max(5) int waitingExperience,
                               @Min(1) @Max(5) int staffBehaviour, @Size(max = 1000) String comment) {}

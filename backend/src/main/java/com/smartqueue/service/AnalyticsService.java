@@ -55,7 +55,7 @@ public class AnalyticsService {
         return new int[]{h0, Math.max(h0 + 1, h1)};
     }
     private static double avg(Stream<Double> s) { return Math.round(s.mapToDouble(d -> d).average().orElse(0) * 10) / 10.0; }
-    private static double waitMin(QueueToken t) { return Duration.between(t.getCreatedAt(), t.getCalledAt()).toSeconds() / 60.0; }
+    private static double waitMin(QueueToken t) { return Duration.between(t.getCreatedAt(), t.waitEndedAt()).toSeconds() / 60.0; }
     private static double serviceMin(QueueToken t) { return Duration.between(t.getStartedAt(), t.getCompletedAt()).toSeconds() / 60.0; }
 
     public Map<String, Object> summary(Long orgId, Long branchId) {

@@ -1,5 +1,6 @@
 package com.smartqueue.security;
 import com.smartqueue.model.*;
+import com.smartqueue.repo.UserRepository;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,8 +13,10 @@ import java.util.Date;
 public class JwtService {
     private final SecretKey key;
     private final long expiryMs;
+    private final UserRepository users;
 
-    public JwtService(@Value("${app.jwt.secret}") String secret, @Value("${app.jwt.expiry-hours:12}") long hours) {
+    public JwtService(@Value("${app.jwt.secret}") String secret, @Value("${app.jwt.expiry-hours:12}") long hours, UserRepository users) {
+        this.users = users;
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expiryMs = hours * 3_600_000L;
     }
@@ -27,12 +30,14 @@ public class JwtService {
         return b.signWith(key).compact();
     }
 
-    /** Returns null when the token is missing, malformed or expired. */
+    /** Returns null when the token is malformed or expired, or its account was deactivated or deleted since. */
     public AuthUser parse(String token) {
         try {
             Claims c = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
             Number org = c.get("org", Number.class);
-            return new AuthUser(Long.valueOf(c.getSubject()), c.get("email", String.class),
+            Long id = Long.valueOf(c.getSubject());
+            if (!users.existsByIdAndActiveTrue(id)) return null;
+            return new AuthUser(id, c.get("email", String.class),
                     Role.valueOf(c.get("role", String.class)), org == null ? null : org.longValue());
         } catch (JwtException | IllegalArgumentException e) {
             return null;

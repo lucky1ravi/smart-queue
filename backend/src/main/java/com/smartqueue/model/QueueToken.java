@@ -36,9 +36,20 @@ public class QueueToken {
     private boolean approachingNotified;
     private boolean delayedNotified;
     private String note;
+    /** Name of a walk-in without an account (customer == null), entered by staff. Optional. */
+    @Column(length = 100) private String guestName;
+    /** First time the customer was called. calledAt moves on every re-call, so waits are measured with this one. */
+    private Instant firstCalledAt;
+    /** Work ahead at join time, in customers per counter-round, including those already being served (ML input). */
+    private Double workAheadAtJoin;
+
+    /** Moment the wait ended: the first call (older rows only have calledAt). */
+    public Instant waitEndedAt() { return firstCalledAt != null ? firstCalledAt : calledAt; }
+
+    public String displayName() { return customer != null ? customer.getName() : guestName != null ? guestName : "Walk-in"; }
 
     public long waitedMinutes() {
-        if (calledAt == null) return 0;
-        return Math.max(0, java.time.Duration.between(createdAt, calledAt).toMinutes());
+        if (waitEndedAt() == null) return 0;
+        return Math.max(0, java.time.Duration.between(createdAt, waitEndedAt()).toMinutes());
     }
 }

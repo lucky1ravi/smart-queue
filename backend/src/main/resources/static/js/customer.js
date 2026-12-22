@@ -132,15 +132,16 @@ async function loadCatalog() {
   if (!selectedBranch) { $('catalog').innerHTML = ''; return; }
   try {
     const o = await SQ.api.get('/api/public/branches/' + selectedBranch);
-    $('catalog').innerHTML = o.departments.length ? o.departments.map(d => `
+    const closed = !o.active ? 'This branch is not accepting customers.' : !o.openNow ? `Closed now - opening hours are ${o.openTime.slice(0, 5)}-${o.closeTime.slice(0, 5)}. You can still book an appointment.` : '';
+    $('catalog').innerHTML = (closed ? `<div class="alert alert-warning py-2" id="closedNote"><i class="bi bi-clock"></i> ${SQ.esc(closed)}</div>` : '') + (o.departments.length ? o.departments.map(d => `
       <div class="mb-4"><div class="d-flex justify-content-between align-items-center"><h6 class="mb-0">${SQ.esc(d.name)}</h6>
         <span class="small text-muted-sq"><i class="bi bi-people"></i> ${d.waiting} waiting &middot; <i class="bi bi-person-workspace"></i> ${d.activeCounters} counter(s) open</span></div>
         <div class="small text-muted-sq mb-1">${SQ.esc(d.description || '')}</div>
         ${d.services.map(s => `<div class="svc-row"><div><strong>${SQ.esc(s.name)}</strong><div class="small text-muted-sq">Token prefix ${SQ.esc(s.prefix)} &middot; avg ${s.avgServiceMinutes} min/customer</div></div>
-          <div class="text-end text-nowrap"><div class="small">Est. wait <strong>${s.estimatedWaitMinutes} min</strong> <span class="badge text-bg-light border">${s.predictionSource === 'ML' ? 'AI' : 'est.'}</span></div>
-          <button class="btn btn-primary btn-sm mt-1" data-take="${s.id}"><i class="bi bi-ticket-perforated"></i> Get token</button>
-          <button class="btn btn-outline-primary btn-sm mt-1" data-book="${s.id}" data-name="${SQ.esc(s.name)}"><i class="bi bi-calendar-plus"></i> Book</button></div></div>`).join('')}
-      </div>`).join('') : '<div class="text-muted-sq">This organization has not set up any services yet.</div>';
+          <div class="text-end text-nowrap"><div class="small">Est. wait <strong>${s.estimatedWaitMinutes} min</strong> ${s.predictionSource ? `<span class="badge text-bg-light border">${s.predictionSource === 'ML' ? 'AI' : 'est.'}</span>` : ''}</div>
+          <button class="btn btn-primary btn-sm mt-1" data-take="${s.id}" ${closed ? 'disabled' : ''}><i class="bi bi-ticket-perforated"></i> Get token</button>
+          <button class="btn btn-outline-primary btn-sm mt-1" data-book="${s.id}" ${o.active ? '' : 'disabled'} data-name="${SQ.esc(s.name)}"><i class="bi bi-calendar-plus"></i> Book</button></div></div>`).join('')}
+      </div>`).join('') : '<div class="text-muted-sq">This organization has not set up any services yet.</div>');
     document.querySelectorAll('[data-take]').forEach(b => b.onclick = () => takeToken(Number(b.dataset.take), b));
     document.querySelectorAll('[data-book]').forEach(b => b.onclick = () => openAppt(Number(b.dataset.book), b.dataset.name));
   } catch (e) { SQ.fail(e); }
@@ -214,5 +215,17 @@ document.querySelectorAll('#mainTabs a').forEach(a => a.addEventListener('shown.
   const id = a.getAttribute('href'); if (id === '#tGet') loadOrgs().then(loadBranches); if (id === '#tAppt') loadAppts(); if (id === '#tHist') loadHistory(); if (id === '#tMy') { loadActive(); loadRateBanner(); }
 }));
 function refreshAll() { loadActive(); loadRateBanner(); loadNotifs(); if (selectedBranch) loadCatalog(); }
-refreshAll(); loadOrgs();
+refreshAll();
+/** Opened from a branch QR code: go straight to that branch's services. */
+async function openScannedBranch() {
+  const q = me.stub ? '' : SQ.branchQuery(); if (!q) return loadOrgs();
+  history.replaceState(null, '', location.pathname);
+  try {
+    const b = await SQ.api.get('/api/public/branches/' + q.split('=')[1]);
+    selectedOrg = b.orgId; selectedBranch = b.id;
+    if (!b.active) SQ.toast(`${b.name} is not accepting customers`, 'warning');
+    showTab('tGet');
+  } catch (e) { SQ.toast('This QR code does not match any branch', 'warning'); loadOrgs(); }
+}
+openScannedBranch();
 setInterval(() => { if (!document.hidden) { loadActive(); } }, 15000);   // safety net if the WebSocket drops

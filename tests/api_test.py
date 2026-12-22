@@ -1,5 +1,6 @@
 import json, urllib.request, urllib.error, datetime, sys, time
-B = 'http://localhost:8080'
+import os
+B = os.environ.get('BASE_URL', 'http://localhost:8080')
 PASS = FAIL = 0; FAILS = []
 def call(m, p, body=None, tok=None):
     req = urllib.request.Request(B + p, method=m, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
@@ -145,7 +146,7 @@ s, r = call('POST', f'/api/staff/tokens/{T2}/hold', tok=SAM); ck('hold', s == 20
 s, r = call('POST', '/api/staff/counter/call-next', tok=SAM); T3 = r['current']['id']
 s, r = call('POST', f'/api/staff/tokens/{T3}/skip', tok=SAM); ck('skip', s == 200 and any(h['id'] == T3 and h['status'] == 'SKIPPED' for h in r['held']))
 s, r = call('POST', f'/api/staff/tokens/{T2}/recall', tok=SAM); ck('recall held -> back to WAITING', s == 200 and any(w['id'] == T2 for w in r['waiting']))
-s, r = call('POST', f'/api/staff/tokens/{T3}/recall', tok=SAM); ck('recall skipped -> WAITING at the back', s == 200 and r['waiting'][-1]['id'] == T3 or any(w['id']==T3 for w in r['waiting']))
+s, r = call('POST', f'/api/staff/tokens/{T3}/recall', tok=SAM); ck('recall skipped -> WAITING at the back', s == 200 and r['waiting'][-1]['id'] == T3)
 s, r = call('POST', '/api/staff/counter/call-next', tok=SAM); cur = r['current']['id']
 s, r = call('POST', f'/api/staff/tokens/{cur}/recall', tok=SAM); ck('recall called token re-notifies', s == 200 and r['current']['id'] == cur)
 # transfer
@@ -166,6 +167,18 @@ s, r = call('GET', '/api/admin/queues?branchId=' + str(BR1), tok=AT); ck('admin 
 wid = r[0]['waiting'][0]['id']
 ck('admin cancels a waiting token', call('POST', f'/api/admin/tokens/{wid}/cancel', tok=AT)[0] == 200)
 ck('admin cannot cancel other org token', call('POST', f'/api/admin/tokens/{TN}/cancel', tok=login('admin@xyz.com', 'admin123'))[0] == 403)
+
+sec('WALK-INS WITHOUT AN ACCOUNT')
+call('PUT', '/api/admin/organization', {'name': 'Test Clinic ' + U, 'maxQueueSize': 0, 'maxActiveTokensPerCustomer': 1, 'approachingThreshold': 2}, AT)
+s, r = call('POST', '/api/staff/walk-ins', {'serviceId': S1, 'name': 'Mrs. Rao'}, SAM); ck('staff adds a walk-in', s == 200 and r['token']['code'].startswith('A-') and r['token']['branchName'] == 'Main Branch' and r['token']['peopleAhead'] > 0, r); W1 = r['token']['id'] if s == 200 else 0
+ck('walk-in is in the waiting list by name', any(w['id'] == W1 and w['customerName'] == 'Mrs. Rao' for w in r['state']['waiting']))
+s, r = call('POST', '/api/staff/walk-ins', {'serviceId': S1}, SAM); ck('name is optional', s == 200 and any(w['id'] == r['token']['id'] and w['customerName'] == 'Walk-in' for w in r['state']['waiting'])); W2 = r['token']['id']
+ck('walk-in at another branch 403', call('POST', '/api/staff/walk-ins', {'serviceId': S3}, SAM)[0] == 403)
+ck('walk-in name too long 400', call('POST', '/api/staff/walk-ins', {'serviceId': S1, 'name': 'x' * 101}, SAM)[0] == 400)
+ck('walk-in without service 400', call('POST', '/api/staff/walk-ins', {}, SAM)[0] == 400)
+ck('customer cannot add walk-ins 403', call('POST', '/api/staff/walk-ins', {'serviceId': S1}, custs[0])[0] == 403)
+ck('customer cannot read a walk-in token 403', call('GET', f'/api/customer/tokens/{W1}', tok=custs[0])[0] == 403)
+ck('admin cancels walk-ins', all(call('POST', f'/api/admin/tokens/{w}/cancel', tok=AT)[0] == 200 for w in (W1, W2)))
 
 sec('FEEDBACK')
 ck('feedback before completion 409', call('POST', f'/api/customer/tokens/{T2}/feedback', {'serviceQuality': 5, 'waitingExperience': 5, 'staffBehaviour': 5}, custs[1])[0] in (409, 403))
@@ -256,6 +269,32 @@ ck('inactive service cannot be taken 400', call('POST', '/api/customer/tokens', 
 s, r = call('DELETE', f'/api/admin/counters/{C1}', tok=AT); ck('counter with history -> deactivated', s == 200 and r.get('deleted') is False, r)
 s, r = call('DELETE', f'/api/admin/staff/{ST2}', tok=AT); ck('delete staff (unassigns counter)', s == 200)
 s, r = call('POST', '/api/admin/counters', {'number': 50, 'branchId': BR1, 'active': False}, AT); ck('new counter deletable', call('DELETE', f'/api/admin/counters/{r["id"]}', tok=AT)[1]['deleted'] is True)
+
+
+sec('CLOSED BRANCH, LOST ACCESS, NEXT-IN-LINE ESTIMATE')
+s, r = call('POST', '/api/auth/register-organization', {'organizationName': 'Rules ' + U, 'adminName': 'R', 'email': f'rules{U}@t.com', 'password': 'secret1'}); RT = r['token']
+RB = call('GET', '/api/admin/branches', tok=RT)[1][0]['id']
+def hours(o, c, active=True): return call('PUT', f'/api/admin/branches/{RB}', {'name': 'Main Branch', 'openTime': o, 'closeTime': c, 'active': active}, RT)[0]
+RD = call('POST', '/api/admin/departments', {'name': 'D', 'branchId': RB}, RT)[1]['id']
+RS = call('POST', '/api/admin/services', {'departmentId': RD, 'name': 'S', 'prefix': 'S', 'defaultServiceMinutes': 10}, RT)[1]['id']
+RU = call('POST', '/api/admin/staff', {'name': 'Rita', 'email': f'rita{U}@t.com', 'password': 'staff12'}, RT)[1]['id']
+call('POST', '/api/admin/counters', {'number': 1, 'branchId': RB, 'departmentId': RD, 'staffId': RU, 'active': True}, RT)
+RITA = login(f'rita{U}@t.com', 'staff12'); rc = [newcust(40 + i) for i in range(3)]
+hours('13:00', '14:00') if now.hour < 12 else hours('01:00', '02:00')
+s, r = call('POST', '/api/customer/tokens', {'serviceId': RS}, rc[0]); ck('closed branch refuses tokens, says why', s == 409 and 'closed' in r['error'], r)
+ck('catalog says closed', call('GET', f'/api/public/branches/{RB}')[1]['openNow'] is False)
+hours('00:00', '23:59'); ck('catalog says open', call('GET', f'/api/public/branches/{RB}')[1]['openNow'] is True)
+s, r = call('POST', '/api/customer/tokens', {'serviceId': RS}, rc[0]); ck('free counter: 0 min and no prediction label', s == 200 and r['estimatedWaitMinutes'] == 0 and r['predictionSource'] is None, r); R1 = r['id']
+call('POST', '/api/staff/counter/call-next', tok=RITA); call('POST', f'/api/staff/tokens/{R1}/start', tok=RITA)
+s, r = call('POST', '/api/customer/tokens', {'serviceId': RS}, rc[1]); ck('next in line waits for the customer being served', r['peopleAhead'] == 0 and 5 <= r['estimatedWaitMinutes'] <= 20 and r['predictionSource'] in ('ML', 'FORMULA'), r); R2 = r['id']
+print('   next in line, 10-min service just started:', r['estimatedWaitMinutes'], 'min via', r['predictionSource'])
+call('PUT', f'/api/admin/staff/{RU}', {'name': 'Rita', 'email': f'rita{U}@t.com', 'active': False}, RT)
+ck('deactivated staff: open session stops at once', call('POST', '/api/staff/counter/call-next', tok=RITA)[0] == 401)
+s, r = call('GET', f'/api/customer/tokens/{R1}', tok=rc[0]); ck('their customer is back in the queue, first', r['status'] == 'WAITING' and r['peopleAhead'] == 0, r)
+call('POST', '/api/admin/branches', {'name': 'Other'}, RT)
+ck('branch deactivated', hours('00:00', '23:59', False) == 200)
+ck('deactivated branch refuses tokens', call('POST', '/api/customer/tokens', {'serviceId': RS}, rc[2])[0] == 409)
+ck('deactivated branch refuses appointments', call('POST', '/api/customer/appointments', {'serviceId': RS, 'slotStart': tomorrow + 'T10:00'}, rc[2])[0] == 409)
 
 print(f'\n===== API TESTS: {PASS} passed, {FAIL} failed =====')
 for f in FAILS: print(' -', f)

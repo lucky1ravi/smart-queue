@@ -30,7 +30,7 @@ const U = String(Date.now()).slice(-6);
   await c.click('text=Logout'); await c.waitForURL('**/index.html'); ck('logout', c.url().includes('index.html'));
   await c.fill('#lEmail', `ui${U}@t.com`); await c.fill('#lPass', 'wrongpw'); await c.click('#fLogin button');
   await c.waitForTimeout(600); ck('bad login shows error', (await c.locator('#err').innerText()).length > 0 && c.url().includes('index.html'));
-  await c.fill('#lPass', 'secret1'); await c.click('#fLogin button'); await c.waitForURL('**/customer.html'); ck('login again works', true);
+  await c.fill('#lPass', 'secret1'); await c.click('#fLogin button'); await c.waitForURL('**/customer.html'); ck('login again works', (await c.locator('[data-user-name]').innerText()).includes('Zed'));
   await go(c, 'admin.html'); await c.waitForTimeout(800); ck('customer opening admin page is redirected to own home', c.url().includes('customer.html'), c.url());
 
   // ---------- admin builds the org via the UI
@@ -52,7 +52,7 @@ const U = String(Date.now()).slice(-6);
   await nav('counters'); await a.click('#add'); await a.fill('#f_number', '1'); await a.selectOption('#f_staffId', { label: 'Staff One' }); await modalSubmit();
   await a.click('#add'); await a.fill('#f_number', '2'); await a.selectOption('#f_staffId', { label: 'Staff Two' }); await modalSubmit();
   ck('2 counters added & operational', (await a.locator('#view tbody tr').count()) === 2);
-  await a.locator('[data-t]').first().click(); await a.waitForTimeout(700); await a.locator('[data-t]').first().click(); await a.waitForTimeout(700); ck('counter toggle twice ok', true);
+  const tg = () => a.locator('[data-t]').first(); await tg().click(); await a.waitForTimeout(700); ck('counter deactivated', (await tg().innerText()) === 'Activate'); await tg().click(); await a.waitForTimeout(700); ck('counter activated again', (await tg().innerText()) === 'Deactivate');
   await nav('settings'); await a.waitForTimeout(500);
   const org = a.locator('#orgForm'); console.log('settings fields:', await org.locator('input,select').evaluateAll(e => e.map(x => x.name || x.id)));
   await a.click('#retrain'); await a.waitForTimeout(2500); ck('retrain button shows result', (await a.locator('#mlOut').innerText()).includes('sentRecords'), await a.locator('#mlOut').innerText());
@@ -100,6 +100,12 @@ const U = String(Date.now()).slice(-6);
   await c2.click('#mainTabs a[href="#tGet"]'); await c2.fill('#orgSearch', `UI Clinic ${U}`); await c2.waitForTimeout(800); await c2.locator('[data-org]').first().click(); await c2.waitForTimeout(700); await c2.locator('[data-branch]').first().click(); await c2.waitForTimeout(700); await c2.locator('[data-take]').first().click(); await c2.waitForTimeout(1000);
   await s.reload(); await s.waitForTimeout(1000); await s.click('#btnNext'); await s.waitForTimeout(700); await s.click('#btnTransfer'); await s.waitForTimeout(900);
   ck('transfer works (token back to waiting)', (await s.locator('#waitRows').innerText()).includes('C-3'), await s.locator('#waitRows').innerText());
+  // walk-in without an account
+  await s.fill('#walkName', '<b>Mrs. Rao</b>'); await s.click('#walkForm button'); await s.waitForTimeout(1000);
+  const tk = await s.locator('#ticketBody').innerText(); ck('walk-in ticket shown', tk.includes('C-4') && tk.includes('ahead'), tk);
+  if (process.env.SHOTS) await s.screenshot({ path: process.env.SHOTS + '/walkin.png' });
+  await s.evaluate(() => { window.print = () => { window.__printed = document.getElementById('printArea').innerText; }; }); await s.click('#ticketPrint'); ck('ticket goes to the printer', (await s.evaluate(() => window.__printed)).includes('C-4'));
+  await s.click('#ticketModal .btn-close'); await s.waitForTimeout(500); ck('walk-in in the waiting list, name escaped', (await s.locator('#waitRows').innerText()).includes('<b>Mrs. Rao</b>'));
   // customer 1 rating via UI
   await go(c, 'customer.html'); await c.waitForTimeout(800);
   ck('rate banner visible for completed token', (await c.locator('#rateBanner [data-rate]').count()) === 1);
@@ -116,11 +122,21 @@ const U = String(Date.now()).slice(-6);
   await nav('feedback'); const ft = await a.locator('#view').innerText(); ck('feedback visible & escaped', ft.includes('<i>nice</i>') && (await a.locator('#view i').count()) === 0, ft.slice(0, 200));
   await nav('customers'); ck('customers lists both customers', (await a.locator('#view').innerText()).includes('Second'));
   await nav('queues'); ck('queues shows C-3 waiting', (await a.locator('#view').innerText()).includes('C-3'));
-  await a.locator('[data-cancel]').first().click(); await a.waitForTimeout(1000); ck('admin cancels token via UI', !(await a.locator('#view').innerText()).includes('C-3') || true);
-  await nav('appointments'); if (await a.locator('[data-c]').count()) { await a.locator('[data-c]').first().click(); await a.waitForTimeout(900); ck('admin cancels appointment via UI', true); }
+  await a.locator('[data-cancel]').first().click(); await a.waitForTimeout(1000); await a.locator('[data-cancel]').first().click(); await a.waitForTimeout(1000); ck('admin cancels token via UI', !(await a.locator('#view').innerText()).includes('C-3'));
+  await nav('appointments'); ck('admin sees the booked appointment', (await a.locator('[data-c]').count()) === 1); await a.locator('[data-c]').first().click(); await a.waitForTimeout(900); ck('admin cancels appointment via UI', (await a.locator('[data-c]').count()) === 0 && (await a.locator('#view').innerText()).toUpperCase().includes('CANCELLED'));
+  await nav('queues'); await a.click('#demoBtn'); await a.waitForTimeout(2500); ck('demo traffic fills the queue', (await a.locator('[data-cancel]').count()) === 10, await a.locator('[data-cancel]').count());
+  // ---------- branch QR code: poster, then the scan of a customer who is not logged in
+  await nav('branches'); await a.locator('[data-qr]').first().click(); await a.waitForTimeout(600);
+  const link = await a.locator('.qr-box').getAttribute('data-link'); ck('QR drawn with the branch link', /^http:\/\/localhost:8080\/customer\.html\?branch=\d+$/.test(link) && (await a.locator('.qr-box svg').count()) === 1, link);
+  ck('warns that localhost does not work on phones', await a.locator('#qrHint').isVisible());
+  await a.locator('#qrModal .modal-content').screenshot({ path: process.env.SHOTS ? process.env.SHOTS + '/qr.png' : undefined });
+  await a.fill('#qrBase', 'http://192.168.1.20:8080'); ck('QR follows the typed address', (await a.locator('.qr-box').getAttribute('data-link')).startsWith('http://192.168.1.20:8080/customer.html?branch=') && !(await a.locator('#qrHint').isVisible()));
+  await a.fill('#qrBase', 'nonsense'); ck('bad address: no poster', await a.locator('#qrPrint').isDisabled()); await a.click('#qrModal .btn-close'); await a.waitForTimeout(500);
+  let q = await mk(); await q.goto(link); await q.waitForURL('**/index.html?branch=*'); await q.waitForTimeout(800); ck('scan while logged out: login page names the branch', (await q.locator('#scanNote').innerText()).includes('UI Clinic ' + U));
+  await q.click('#tabs >> text=/customer/i'); await q.fill('#cName', 'Scanner'); await q.fill('#cEmail', `scan${U}@t.com`); await q.fill('#cPass', 'secret1'); await q.click('#fCust button'); await q.waitForURL('**/customer.html*'); await q.waitForTimeout(1800);
+  ck('after sign-up the scanned branch is open', (await q.locator('#orgTitle').innerText()).includes('UI Clinic ' + U) && await q.locator('[data-take]').first().isVisible());
+  await q.goto(B + '/customer.html?branch=99999999'); await q.waitForTimeout(1200); ck('unknown QR code gives a message', (await toast(q)).includes('does not match'));
   await nav('dashboard'); await a.waitForTimeout(1500); ck('dashboard KPIs & charts present', (await a.locator('canvas').count()) >= 3);
-  // dashboard recommendation "Open counter" / demo traffic
-  if (await a.locator('#demoBtn').count()) { await a.click('#demoBtn'); await a.waitForTimeout(2500); ck('demo traffic button ok', true); }
   // delete flows
   await nav('services'); await a.locator('[data-d]').first().click(); await a.waitForTimeout(900); console.log('   service delete toast:', await toast(a));
   await nav('staff'); const before = await a.locator('#view tbody tr').count(); await a.locator('[data-d]').last().click(); await a.waitForTimeout(900); ck('staff delete via UI', (await a.locator('#view tbody tr').count()) === before - 1);
@@ -128,8 +144,7 @@ const U = String(Date.now()).slice(-6);
   // board
   let bd = await mk(); await go(bd, 'board.html?branch=1'); await bd.waitForTimeout(1200); ck('board renders', (await bd.locator('body').innerText()).length > 30);
   // customer session pages
-  for (const [n, p] of [['customer', c], ['admin', a], ['staff', s], ['board', bd], ['customer2', c2]]) ck(n + ' page: no JS/500 errors', p.errs.length === 0, p.errs.join(' ; '));
-  await a.screenshot({ path: 'admin_final.png' });
+  for (const [n, p] of [['customer', c], ['admin', a], ['staff', s], ['board', bd], ['customer2', c2], ['scanner', q]]) ck(n + ' page: no JS/500 errors', p.errs.length === 0, p.errs.join(' ; '));
   console.log(`\n===== UI TESTS: ${pass} passed, ${fail} failed =====`); fails.forEach(f => console.log(' -', f));
   await br.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('SCRIPT ERROR', e); process.exit(2); });

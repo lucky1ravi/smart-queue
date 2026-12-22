@@ -257,7 +257,7 @@ public class AdminController {
         if (r.password() == null || r.password().length() < 6) throw ApiException.bad("Password must be at least 6 characters");
         return AuthService.profile(auth.newUser(r.name(), r.email(), r.phone(), r.password(), Role.STAFF, org(u)));
     }
-    @PutMapping("/staff/{id}") Map<String, Object> editStaff(@AuthenticationPrincipal AuthUser u, @PathVariable Long id, @Valid @RequestBody StaffReq r) {
+    @PutMapping("/staff/{id}") @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED) Map<String, Object> editStaff(@AuthenticationPrincipal AuthUser u, @PathVariable Long id, @Valid @RequestBody StaffReq r) {
         AppUser s = staffMember(u, id);
         users.findByEmailIgnoreCase(r.email()).filter(x -> !x.getId().equals(id)).ifPresent(x -> { throw ApiException.conflict("E-mail already used"); });
         s.setName(r.name().trim()); s.setEmail(r.email().trim().toLowerCase()); s.setPhone(r.phone());
@@ -266,7 +266,9 @@ public class AdminController {
             if (r.password().length() < 6) throw ApiException.bad("Password must be at least 6 characters");
             s.setPasswordHash(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(r.password()));
         }
-        return AuthService.profile(users.save(s));
+        AppUser saved = users.save(s);
+        if (!saved.isActive()) { queue.releaseTokensOf(id); events.queueChanged(u.orgId(), null, "COUNTER"); }
+        return AuthService.profile(saved);
     }
     @DeleteMapping("/staff/{id}") Map<String, Object> delStaff(@AuthenticationPrincipal AuthUser u, @PathVariable Long id) {
         AppUser s = staffMember(u, id);
