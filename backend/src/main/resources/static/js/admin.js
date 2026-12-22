@@ -67,7 +67,7 @@ async function dashboard() {
     <div class="mb-3 text-muted-sq"><i class="bi bi-exclamation-diamond"></i> Longest queue right now: <strong>${E(s.longestQueue)}</strong></div>
     ${reco.length ? card('<i class="bi bi-lightbulb"></i> Smart counter recommendations', reco.map(r => `<div class="alert alert-${r.severity === 'CRITICAL' ? 'danger' : 'warning'} d-flex justify-content-between align-items-center mb-2">
         <div><strong>${E(r.title)}</strong><br>${E(r.message)} <strong>Recommendation: ${E(r.recommendation)}</strong></div>
-        ${r.counterId ? `<button class="btn btn-sm btn-dark" data-open="${r.counterId}">Open counter</button>` : ''}</div>`).join('')) :
+        ${r.counterId ? `<button class="btn btn-sm btn-dark" data-open="${r.counterId}">Open counter</button>` : '<button class="btn btn-sm btn-outline-dark" data-goto-counters>Go to counters</button>'}</div>`).join('')) :
       `<div class="alert alert-success"><i class="bi bi-check-circle"></i> Queues are healthy - no counter changes recommended.</div>`}
     <div class="row g-4">
       <div class="col-lg-6">${card('Customers per hour (today)', '<div class="chart-box"><canvas id="c1"></canvas></div>')}</div>
@@ -80,7 +80,8 @@ async function dashboard() {
         <div class="peak-bar flex-grow-1"><span class="lvl-${p.level}" style="width:${Math.max(4, p.avgCustomers / Math.max(...peak.map(x => x.avgCustomers), 1) * 100)}%"></span></div>
         <div style="width:130px" class="small">${p.avgCustomers} avg &middot; <strong>${p.level.replace('_', ' ')}</strong></div></div></div>`).join('')}</div>`)}</div>
     </div>`;
-  document.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { try { await api.post(`/api/admin/counters/${b.dataset.open}/toggle`); SQ.toast('Counter opened', 'success'); dashboard(); } catch (e) { SQ.fail(e); } });
+  document.querySelectorAll('[data-goto-counters]').forEach(b => b.onclick = () => go('counters'));
+  document.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { try { await api.post(`/api/admin/counters/${b.dataset.open}/toggle?active=true`); SQ.toast('Counter opened', 'success'); dashboard(); } catch (e) { SQ.fail(e); } });
   const mk = (id, type, labels, datasets, opts = {}) => charts.push(new Chart($(id), { type, data: { labels, datasets }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: datasets.length > 1 || type === 'doughnut' } }, ...opts } }));
   mk('c1', 'bar', ch.customersPerHour.map(x => x.label), [{ label: 'Customers', data: ch.customersPerHour.map(x => x.count), backgroundColor: PALETTE[0], borderRadius: 6 }], { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } });
   mk('c2', 'line', ch.avgWaitPerHour.map(x => x.label), [{ label: 'Avg wait (min)', data: ch.avgWaitPerHour.map(x => x.avgWait), borderColor: PALETTE[3], backgroundColor: 'rgba(245,158,11,.15)', fill: true, tension: .3 }], { scales: { y: { beginAtZero: true } } });

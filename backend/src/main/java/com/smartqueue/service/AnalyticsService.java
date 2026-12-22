@@ -163,14 +163,17 @@ public class AnalyticsService {
             List<Counter> spare = all.stream().filter(c -> !c.isOperational())
                     .filter(c -> c.getBranch().getId().equals(d.getBranch().getId()))
                     .filter(c -> c.getDepartment() == null || c.getDepartment().getId().equals(d.getId())).toList();
-            String action = spare.isEmpty() ? "Add a new counter for " + d.getName() + " and assign staff."
-                    : "Open Counter " + spare.get(0).getNumber() + (spare.get(0).getStaff() == null ? " (assign a staff member first)." : ".");
+            // a switched-off counter with staff can be opened at once; any other spare counter needs a staff member first
+            Counter ready = spare.stream().filter(c -> !c.isActive() && c.getStaff() != null && c.getStaff().isActive()).findFirst().orElse(null);
+            String action = ready != null ? "Open Counter " + ready.getNumber() + "."
+                    : spare.isEmpty() ? "Add a new counter for " + d.getName() + " and assign staff."
+                    : "Assign an active staff member to Counter " + spare.get(0).getNumber() + (spare.get(0).isActive() ? "." : " and open it.");
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("department", d.getName()); m.put("branch", d.getBranch().getName()); m.put("severity", severity); m.put("waiting", waiting); m.put("activeCounters", active);
             m.put("title", "⚠️ Long queue detected in " + d.getName() + " (" + d.getBranch().getName() + ")");
             m.put("message", "Current queue = " + waiting + ", active counters = " + active + ".");
             m.put("recommendation", action);
-            m.put("counterId", spare.isEmpty() ? null : spare.get(0).getId());
+            m.put("counterId", ready == null ? null : ready.getId());       // set only when the counter can be opened right away
             out.add(m);
         }
         return out;

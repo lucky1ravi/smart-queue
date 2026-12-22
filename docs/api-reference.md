@@ -120,7 +120,7 @@ An admin only reaches data of their own organization. `[b]` means `?branchId=` i
 | `GET` [b], `POST /services` · `PUT`, `DELETE /services/{id}` | `departmentId`, `name`, `prefix` (1-3), `defaultServiceMinutes`? (1-240), `slotMinutes`? (5-240), `slotCapacity`? (1-100), `active`? |
 | `PUT /services/{id}/slots` | `?slotMinutes=&slotCapacity=` |
 | `GET` [b], `POST /counters` · `PUT`, `DELETE /counters/{id}` | `number`, `name`?, `branchId`?, `departmentId`?, `staffId`?, `active`? |
-| `POST /counters/{id}/toggle` | Switch on or off |
+| `POST /counters/{id}/toggle` | Switches on or off. `?active=true` or `false` sets the state directly |
 | `GET`, `POST /staff` · `PUT`, `DELETE /staff/{id}` | `name`, `email`, `phone`?, `password` (required when creating), `active`? |
 | `GET /queues` [b] | Live queues per department |
 | `POST /tokens/{id}/cancel` | |
@@ -130,7 +130,7 @@ An admin only reaches data of their own organization. `[b]` means `?branchId=` i
 | `GET /analytics/summary` [b] | Today's numbers |
 | `GET /analytics/charts` [b] | `?days=14` (1-90) |
 | `GET /analytics/peak-hours` [b] | Average per hour over 28 days, level `LOW` to `VERY_HIGH` |
-| `GET /analytics/recommendations` [b] | Counters to open |
+| `GET /analytics/recommendations` [b] | Counters to open. `counterId` is `null` if staff must be assigned first |
 | `GET /analytics/branches` | Comparison of branches |
 | `POST /ml/retrain` | Trains now and returns the errors |
 | `POST /demo/traffic` | `?count=10` (up to 60), adds demo customers |

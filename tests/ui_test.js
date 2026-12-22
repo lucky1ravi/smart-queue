@@ -1,5 +1,5 @@
 const { chromium } = require('playwright');
-const B = 'http://localhost:8080';
+const B = process.env.BASE_URL || 'http://localhost:8080';
 let pass = 0, fail = 0; const fails = [];
 const ck = (n, c, x = '') => { if (c) pass++; else { fail++; fails.push(n + ' ' + x); console.log('  FAIL:', n, x); } };
 const U = String(Date.now()).slice(-6);
@@ -125,9 +125,22 @@ const U = String(Date.now()).slice(-6);
   await a.locator('[data-cancel]').first().click(); await a.waitForTimeout(1000); await a.locator('[data-cancel]').first().click(); await a.waitForTimeout(1000); ck('admin cancels token via UI', !(await a.locator('#view').innerText()).includes('C-3'));
   await nav('appointments'); ck('admin sees the booked appointment', (await a.locator('[data-c]').count()) === 1); await a.locator('[data-c]').first().click(); await a.waitForTimeout(900); ck('admin cancels appointment via UI', (await a.locator('[data-c]').count()) === 0 && (await a.locator('#view').innerText()).toUpperCase().includes('CANCELLED'));
   await nav('queues'); await a.click('#demoBtn'); await a.waitForTimeout(2500); ck('demo traffic fills the queue', (await a.locator('[data-cancel]').count()) === 10, await a.locator('[data-cancel]').count());
+  // ---------- dashboard recommendation: a counter without staff is never "opened" (that used to switch it off)
+  const api = (m, p, b) => a.evaluate(async ([m, p, b]) => (await fetch('/api/admin/' + p, { method: m, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('sq_token') }, body: b && JSON.stringify(b) })).json(), [m, p, b]);
+  const c2nd = (await api('GET', 'counters')).find(x => x.number === 2), set = x => api('PUT', `counters/${c2nd.id}`, { number: 2, branchId: c2nd.branchId, ...x });
+  const isOn = async () => (await api('GET', 'counters')).find(x => x.id === c2nd.id).active, dash = async () => { await nav('dashboard'); await a.waitForTimeout(1200); };
+  await set({ active: true }); await dash();                                           // on, but without staff
+  ck('counter without staff: no Open button', (await a.locator('[data-open]').count()) === 0 && (await a.locator('#view').innerText()).includes('Assign an active staff member to Counter 2.'));
+  const goBtn = a.locator('[data-goto-counters]').first(); if (await goBtn.count()) await goBtn.click(); await a.waitForTimeout(900);
+  ck('Go to counters opens the counters screen, counter stays on', (await a.locator('#menu a.active').innerText()).includes('Counters') && await isOn());
+  await set({ staffId: c2nd.staffId, active: false }); await dash();                   // staffed and off: ready to open
+  await a.evaluate(async id => { const b = document.querySelector(`[data-open="${id}"]`); await fetch(`/api/admin/counters/${id}/toggle`, { method: 'POST', headers: { Authorization: 'Bearer ' + localStorage.getItem('sq_token') } }); await b.onclick(); }, c2nd.id);
+  ck('late click on Open counter does not close it', await isOn());                    // somebody else had opened it just before
+  await set({ staffId: c2nd.staffId, active: false }); await dash();
+  await a.locator(`[data-open="${c2nd.id}"]`).click(); await a.waitForTimeout(900); ck('Open counter opens the staffed counter', await isOn());
   // ---------- branch QR code: poster, then the scan of a customer who is not logged in
   await nav('branches'); await a.locator('[data-qr]').first().click(); await a.waitForTimeout(600);
-  const link = await a.locator('.qr-box').getAttribute('data-link'); ck('QR drawn with the branch link', /^http:\/\/localhost:8080\/customer\.html\?branch=\d+$/.test(link) && (await a.locator('.qr-box svg').count()) === 1, link);
+  const link = await a.locator('.qr-box').getAttribute('data-link'); ck('QR drawn with the branch link', link.startsWith(B + '/customer.html?branch=') && (await a.locator('.qr-box svg').count()) === 1, link);
   ck('warns that localhost does not work on phones', await a.locator('#qrHint').isVisible());
   await a.locator('#qrModal .modal-content').screenshot({ path: process.env.SHOTS ? process.env.SHOTS + '/qr.png' : undefined });
   await a.fill('#qrBase', 'http://192.168.1.20:8080'); ck('QR follows the typed address', (await a.locator('.qr-box').getAttribute('data-link')).startsWith('http://192.168.1.20:8080/customer.html?branch=') && !(await a.locator('#qrHint').isVisible()));

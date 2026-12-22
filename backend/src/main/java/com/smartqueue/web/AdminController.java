@@ -227,11 +227,13 @@ public class AdminController {
         Counter c = ctr(u, id); fill(c, r, u); Map<String, Object> out = ctrView(counters.save(c));
         events.queueChanged(u.orgId(), null, "COUNTER"); return out;
     }
-    @PostMapping("/counters/{id}/toggle") Map<String, Object> toggle(@AuthenticationPrincipal AuthUser u, @PathVariable Long id) {
+    /** Switches a counter on or off. With ?active= the wanted state is set, so a repeated or outdated click cannot flip it back. */
+    @PostMapping("/counters/{id}/toggle") Map<String, Object> toggle(@AuthenticationPrincipal AuthUser u, @PathVariable Long id, @RequestParam(required = false) Boolean active) {
         Counter c = ctr(u, id);
-        if (c.isActive() && !tokens.findByCounterIdAndStatusIn(c.getId(), List.of(TokenStatus.CALLED, TokenStatus.SERVING)).isEmpty())
+        boolean on = active != null ? active : !c.isActive();
+        if (c.isActive() && !on && !tokens.findByCounterIdAndStatusIn(c.getId(), List.of(TokenStatus.CALLED, TokenStatus.SERVING)).isEmpty())
             throw ApiException.conflict("Counter " + c.getNumber() + " is serving a customer right now");
-        c.setActive(!c.isActive()); Map<String, Object> out = ctrView(counters.save(c));
+        c.setActive(on); Map<String, Object> out = ctrView(counters.save(c));
         events.queueChanged(u.orgId(), null, "COUNTER"); return out;
     }
     @DeleteMapping("/counters/{id}") @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED) Map<String, Object> delCounter(@AuthenticationPrincipal AuthUser u, @PathVariable Long id) {

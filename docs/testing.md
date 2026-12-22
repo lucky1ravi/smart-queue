@@ -4,9 +4,9 @@ There are three sets of tests. The last full run was on 22 December 2026, and al
 
 | Set | Count | Checks | Needs a running app |
 |---|---|---|---|
-| Java tests | 31 | Queue rules, prediction, timed jobs, security, upgrade | No |
-| API test | 189 checks | Every role's functions over HTTP, live events, refused actions | Yes |
-| Browser test | 75 checks | Real clicks in Chromium on all pages | Yes |
+| Java tests | 32 | Queue rules, prediction, timed jobs, security, upgrade | No |
+| API test | 191 checks | Every role's functions over HTTP, live events, refused actions | Yes |
+| Browser test | 79 checks | Real clicks in Chromium on all pages | Yes |
 
 ## Java tests
 
@@ -18,7 +18,7 @@ They use a temporary in-memory database.
 
 | Class | Tests | Examples |
 |---|---|---|
-| `QueueFlowTest` | 22 | Order of tokens; appointments first; hold, skip, recall, transfer; two counters never call the same token; opening hours; walk-ins; estimates with busy counters; separate branches |
+| `QueueFlowTest` | 23 | Order of tokens; appointments first; hold, skip, recall, transfer; two counters never call the same token; opening hours; walk-ins; estimates with busy counters; separate branches |
 | `ScheduledJobsTest` | 5 | Reminder sent once, missed appointments, delay alerts, expiry of yesterday's tokens |
 | `SecurityTest` | 3 | Roles, wrong login, organization registration |
 | `BranchMigrationTest` | 1 | Upgrade of data from before multi-branch support |

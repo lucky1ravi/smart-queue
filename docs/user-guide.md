@@ -93,7 +93,7 @@ Choose **Register organization** on the login page. You become its admin and get
 ![Dashboard](images/admin-dashboard.png)
 
 It shows today's numbers, a comparison of branches, six charts, peak hours and recommendations. Use the branch menu at the top to see one branch.
-A recommendation appears when 8 or more people wait per open counter, and turns critical at 15 or when no counter is open. **Open counter** switches on the suggested one.
+A recommendation appears when 8 or more people wait per open counter, and turns critical at 15 or when no counter is open. **Open counter** switches on the suggested one. If a counter has no active staff member, you see **Go to counters** instead, to assign one first.
 
 ### Daily work
 

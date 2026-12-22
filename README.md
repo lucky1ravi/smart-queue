@@ -167,9 +167,9 @@ query is scoped to it (cross-organization access returns 403 — checked manuall
 ```
 backend/    Spring Boot app  (src/main/java/com/smartqueue/{model,repo,service,web,security,config})
             static frontend in src/main/resources/static  (vendor/ = Bootstrap, Chart.js, STOMP — works offline)
-            tests in src/test  (31 tests: queue rules, estimates, walk-ins, opening hours, priority, concurrency, notifications, multi-branch, migration, security, scheduled jobs)
-            tests/api_test.py      end-to-end REST test (189 checks; `BASE_URL` for another address) - run against a running app:  python3 tests/api_test.py
-            tests/ui_test.js       browser test (75 checks, Playwright) - run against a running app:  node tests/ui_test.js
+            tests in src/test  (32 tests: queue rules, estimates, walk-ins, opening hours, priority, concurrency, notifications, multi-branch, migration, security, scheduled jobs)
+            tests/api_test.py      end-to-end REST test (191 checks; `BASE_URL` for another address) - run against a running app:  python3 tests/api_test.py
+            tests/ui_test.js       browser test (79 checks, Playwright) - run against a running app:  node tests/ui_test.js
 ml-service/ Flask API + scikit-learn model
 docker-compose.yml · run-local.sh
 ```

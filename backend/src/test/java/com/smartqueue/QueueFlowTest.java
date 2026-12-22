@@ -122,6 +122,22 @@ class QueueFlowTest {
         assertNotNull(analytics.charts(org.getId(), null, 7));
     }
 
+    @Test void onlyCountersThatCanOpenRightAwayAreOfferedForOpening() {
+        c2.setStaff(null); c2 = counters.save(c2);                       // switched on, but nobody works there
+        for (int i = 1; i <= 10; i++) take(customer(i));
+        var r = analytics.recommendations(org.getId(), null).get(0);
+        assertNull(r.get("counterId")); assertEquals("Assign an active staff member to Counter 2.", r.get("recommendation"));
+
+        staff2.setActive(false); users.save(staff2); c2.setStaff(staff2); c2.setActive(false); c2 = counters.save(c2);
+        r = analytics.recommendations(org.getId(), null).get(0);
+        assertNull(r.get("counterId")); assertEquals("Assign an active staff member to Counter 2 and open it.", r.get("recommendation"));
+
+        Counter c3 = counter(3, auth.newUser("S3", "s3-" + org.getId() + "@t.com", null, "secret1", Role.STAFF, org));
+        c3.setActive(false); c3 = counters.save(c3);                     // ready to open: preferred over counter 2
+        r = analytics.recommendations(org.getId(), null).get(0);
+        assertEquals(c3.getId(), r.get("counterId")); assertEquals("Open Counter 3.", r.get("recommendation"));
+    }
+
     @Test void twoCountersNeverCallTheSameToken() throws Exception {
         for (int i = 1; i <= 30; i++) { AppUser u = customer(i); take(u); }
         ExecutorService pool = Executors.newFixedThreadPool(2);
